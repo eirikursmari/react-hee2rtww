@@ -193,10 +193,29 @@ one-off out-of-band deploy — no need to SSH into the server after a merge.
   caps at 8 images/exposition by default and the median already exceeds that,
   the real capped cost is materially lower — `pipeline/cap_cost.py` recomputes
   it instantly from the saved cohort file (`output/pr_enrichment_cohort.jsonl`)
-  without re-fetching. Run that before deciding on a describe model or
-  `--max-images` value; the full run itself is still not started.
-- Deferred: BERTopic prototype done for vocabulary; full multimodal rescue run;
-  validation study.
+  without re-fetching. At the default cap of 8 it gives **Opus $130.94 / Sonnet
+  $81.07 / Haiku $31.20** (recommended: Opus, cap 8). The full run itself is still
+  not started — it may move to Elja (below) instead of the API.
+- **Elja HPC / open-weight route** (2026-10): the user has an account on Elja
+  (IREI, University of Iceland; A100 GPU nodes incl. an 8×A100 machine), with the
+  SSH key still to be uploaded. Plan: replicate the pipeline with open models —
+  open embeddings, a 70B-class extractor under vLLM compared with the Claude
+  coding of the 889 (an agreement study), and an open VLM for image
+  description/OCR. Waiting on IT for GPU memory (40/80 GB), Slurm/Apptainer,
+  compute-node egress and storage quota.
+- **Grant application** (2026-10, small continuation grant): state-of-knowledge
+  + methodology text drafted in Icelandic. Proposed deliverables: finish image
+  analysis of the peer-reviewed set, plus a **validation study** (expert vs LLM
+  coding on a sample, Cohen's κ). The validation study is no longer just
+  "deferred" — it's the grant's centrepiece.
+- **Analytics timeout**: Supabase's hard 150 s gateway limit can cut off long
+  Opus answers; the frontend now explains it (2026-10-03). Still open: lowering
+  `MAX_CONTINUATIONS`/`MAX_TOKENS` in `analytics/index.ts`.
+- **Collaboration**: Anda Baklāne (National Library of Latvia, DHNB) visits
+  Iceland for a week in November — overlap is computational corpus analysis +
+  GLAM Labs / Collections-as-Data framing.
+- Deferred: BERTopic prototype done for vocabulary; full multimodal rescue run.
+  (Validation study → see Grant application above.)
 - **Security**: the Supabase `service_role` key was pasted in chat earlier and
   has not been rotated. Rotating regenerates all project keys (disruptive) —
   still worth doing; time it deliberately on a stable connection (update

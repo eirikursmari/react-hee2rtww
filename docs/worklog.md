@@ -3,6 +3,57 @@
 Dated narrative of what changed and why. `CLAUDE.md` holds the distilled current
 state; this file holds the story. Newest entries at the top.
 
+## 2026-10-02 → 10-31 — UI fixes, capped enrichment cost, grant text, Elja HPC
+
+**UI fixes (shipped to `main`).** `f05478c`: the Filters panel was illegible in
+dark mode (light-mode colours with no `prefers-color-scheme: dark` override) —
+added a dark block to `style.css` matching the existing palette. `46b101a`: Corpus
+Analytics showed a blank "Analytics error:" when Supabase's hard **150 s gateway
+timeout** cut off a long answer (non-JSON body, empty HTTP/2 `statusText`). The
+frontend now falls back to `HTTP <status>` and gives a timeout-specific hint
+(504/522/524 → try Sonnet/Haiku or a narrower question). Not done: lowering
+`MAX_CONTINUATIONS`/`MAX_TOKENS` in `analytics/index.ts` so the timeout is hit
+less often — left open.
+
+**Multimodal enrichment, real capped cost.** `cap_cost.py` on the saved cohort at
+the default cap of 8 images/exposition: **Opus $130.94 / Sonnet $81.07 / Haiku
+$31.20** (vs $654/$399/$143 uncapped). Recommendation: Opus at cap 8. Still not
+launched — and the Elja route below may make it free.
+
+**Grant application (small grant to continue the project).** Rewrote the
+state-of-knowledge section and drafted the methodology section (Icelandic, ≤2,500
+characters). Framing that stuck: the literature says LLMs code reliably against
+an explicit codebook but poorly on latent meaning — the schema's
+explicit-claim-only rule and closed, corpus-derived vocabulary are a direct
+response. Proposed grant deliverables: (a) finish image analysis of the
+peer-reviewed set, (b) a **validation study** — expert coding of a sample
+compared with the LLM coding via Cohen's κ, benchmarked against the 0.71–0.92
+range in the cited literature. Two accuracy notes for that text: Claude Code
+built the tool, while the analysis itself is Claude Sonnet + OpenAI embeddings;
+and the corpus count should be checked (CLAUDE.md says ~6,671, the draft said
+"nearly 6,900" — possibly growth since the last index).
+
+**Elja HPC (IREI, University of Iceland).** The user has an account (no SSH key
+uploaded yet). Elja has 9 A100 GPU nodes, including an 8×A100 machine; IT asked
+how a local/open LLM would be used. Plan sent: replicate the pipeline with open
+weights on Elja — open embeddings (e.g. BGE-M3 / multilingual-e5), a 70B-class
+model under vLLM for codebook extraction (compared with the existing Claude
+coding of the 889 peer-reviewed expositions — an agreement study in its own
+right), and an open vision-language model (e.g. Qwen-VL) for image
+description/OCR, where HPC saves the most (~26.6k images). Questions sent to IT:
+A100 40 vs 80 GB, whole-node jobs, Slurm/Apptainer, compute-node internet access
+(Hugging Face, RC), storage quota. On personal data: the corpus is published
+expositions (author names, possibly images of people, no special-category data)
+— worth confirming the SAR access covers only public expositions. IT also asked
+about the backend host: Supabase, reported to IT as Frankfurt (AWS
+eu-central-1; not checked in the dashboard).
+
+**Collaboration lead.** Anda Baklāne (National Library of Latvia, digital research
+services; DHNB board; coordinates the Baltic Summer School of DH) visits Iceland
+for a week in November. Closest overlap: her computational work on Latvian
+literary corpora and the GLAM Labs / "Collections as Data" framing, which fits
+this project — more than the photo-archive CLIP paper that first surfaced her.
+
 ## 2026-09-18 — Full multimodal enrichment: cohort sized, capped-cost tool added
 
 Sized a full multimodal enrichment of the peer-reviewed corpus (not just the
