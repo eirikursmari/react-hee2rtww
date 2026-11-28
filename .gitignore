@@ -5,3 +5,5 @@ pipeline/.env
 *.pyc
 pipeline/output/
 output/
+*.log
+supabase/.temp/
