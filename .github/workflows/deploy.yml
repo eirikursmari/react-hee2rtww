@@ -23,9 +23,6 @@ jobs:
       - name: Build
         run: CI=false npm run build
 
-      - name: Copy vercel.json to build output
-        run: cp vercel.json build/vercel.json
-
       - name: Deploy
         run: |
           git config user.email "github-actions[bot]@users.noreply.github.com"
