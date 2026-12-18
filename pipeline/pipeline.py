@@ -84,7 +84,10 @@ CHUNK_OVERLAP    = 400
 EMBED_MODEL      = "text-embedding-3-small"
 EMBED_DIMS       = 1536
 EMBED_BATCH      = 100
-EXTRACTION_MODEL = "claude-haiku-4-5-20251001"   # cheap + fast for batch extraction
+# Sonnet 4.6 is the decided extraction model (Haiku under-calibrated, Opus
+# over-strict). Kept pinned so new works are coded by the same model as the
+# 889 peer-reviewed set; changing it would mix codings in the analytics.
+EXTRACTION_MODEL = "claude-sonnet-4-6"
 EXTRACT_TEXT_MAX = 6000  # chars of body text sent to Claude for extraction
 
 # ── Inclusion scope: peer-reviewed artistic-research journals ──────────────────

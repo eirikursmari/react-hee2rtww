@@ -15,6 +15,10 @@ on:
         description: "Only run metadata extraction (skip re-embedding)"
         required: false
         default: "false"
+      pending_only:
+        description: "With extract_only: only never-extracted rows (keep true; false also re-codes ~3.6k old v1 rows, ~$150)"
+        required: false
+        default: "true"
       limit:
         description: "Process only the first N expositions (leave blank for all)"
         required: false
@@ -43,12 +47,19 @@ jobs:
           SUPABASE_URL:         ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: |
-          ARGS=""
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::warning title=No extraction::ANTHROPIC_API_KEY secret is not set — new expositions are embedded but NOT coded (they stay 'pending' in Corpus Analytics)."
+          fi
+          # Pinned extraction model, same as the coded peer-reviewed set.
+          ARGS="--model claude-sonnet-4-6"
           if [ "${{ github.event.inputs.force }}" = "true" ]; then
             ARGS="$ARGS --force"
           fi
           if [ "${{ github.event.inputs.extract_only }}" = "true" ]; then
             ARGS="$ARGS --extract-only"
+            if [ "${{ github.event.inputs.pending_only }}" != "false" ]; then
+              ARGS="$ARGS --pending-only"
+            fi
           fi
           if [ -n "${{ github.event.inputs.limit }}" ]; then
             ARGS="$ARGS --limit ${{ github.event.inputs.limit }}"

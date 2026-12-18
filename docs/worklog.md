@@ -49,6 +49,15 @@ ignored, theme filters still applied; pipeline logic unit-tested against a fake
 DB (11/11): prompt without author, local core + merged customs, purge scope,
 sweep guard and 404 confirmation. Not tested against the live DB.
 
+**Later the same day: weekly indexer.** `EXTRACTION_MODEL` now defaults to
+`claude-sonnet-4-6` (it was still Haiku). `update-index.yml` passes `--model
+claude-sonnet-4-6`, warns in the run summary when `ANTHROPIC_API_KEY` is
+missing, and gains a `pending_only` input (default true) for manual
+`extract_only` runs. Without it, a manual extract-only run would have swept
+the ~3.6k v1 rows (~$150). What's left: add the repo secret, then do one
+manual pending-only run for the backlog. The GDPR draft's wording was also
+revised (outside the repo) to match the system.
+
 ## 2026-10-02 → 10-31 — UI fixes, capped enrichment cost, grant text, Elja HPC
 
 **UI fixes (shipped to `main`).** `f05478c`: the Filters panel was illegible in

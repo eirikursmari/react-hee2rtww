@@ -82,9 +82,11 @@ Extraction window is title + author + abstract[:800] + body[:6000]
 ## Decisions that stuck
 
 - **Extraction model = Claude Sonnet** (`claude-sonnet-4-6`), chosen over Haiku
-  (under-calibrated) and Opus (over-strict) by two-model eyeball tests. Pass
-  `--model claude-sonnet-4-6`. (`EXTRACTION_MODEL` default in code is still
-  Haiku; the flag overrides it.)
+  (under-calibrated) and Opus (over-strict) by two-model eyeball tests.
+  `EXTRACTION_MODEL` in code now defaults to it (since 2026-12-18), and the
+  weekly workflow passes `--model claude-sonnet-4-6` explicitly. Keep it pinned:
+  a different model would mix codings in the analytics. (Still on the current
+  API model list as of Dec 2026.)
 - **Analysis scope = peer-reviewed journals only** (889 of ~6,700, ~13%).
   Matched by distinctive name-phrase in `pipeline.is_peer_reviewed()` /
   `PEER_REVIEWED_VENUE_PHRASES` (mirrored in the analytics fn): Journal of Sonic
@@ -243,10 +245,12 @@ one-off out-of-band deploy — no need to SSH into the server after a merge.
   categorical codes (`mark_unavailable`). Full weekly runs also call
   `sweep_withdrawn()`, which re-checks indexed ids missing from RC's master list
   and purges only on a confirmed 404.
-- **Weekly indexer doesn't code new works**: `update-index.yml` has no
-  `ANTHROPIC_API_KEY` secret, so new expositions are embedded but never
-  extracted, and pile up as "pending". If a key is added, also pass
-  `--model claude-sonnet-4-6` (the code default is still Haiku). Decision open.
+- **Weekly indexer coding**: `update-index.yml` is ready to code new works with
+  Sonnet 4.6. It only needs the `ANTHROPIC_API_KEY` **repo secret**, which isn't
+  set yet. Until it is, each run shows a warning and new works stay "pending".
+  Once it's set, clear the backlog once with a manual run (`extract_only=true`;
+  `pending_only` defaults to true). Setting `pending_only=false` would also re-code
+  the ~3.6k old v1 rows (~$150).
 
 ## Conventions
 
