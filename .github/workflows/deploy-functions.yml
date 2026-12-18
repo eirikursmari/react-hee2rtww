@@ -22,7 +22,7 @@ jobs:
 
       - name: Deploy all edge functions
         run: |
-          for fn in analytics claude media rc-proxy schema-builder search; do
+          for fn in analytics claude media rc-proxy schema-builder search swift-processor; do
             echo "Deploying $fn..."
             supabase functions deploy "$fn" --no-verify-jwt --project-ref "$PROJECT_REF"
           done

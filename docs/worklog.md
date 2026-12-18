@@ -3,6 +3,52 @@
 Dated narrative of what changed and why. `CLAUDE.md` holds the distilled current
 state; this file holds the story. Newest entries at the top.
 
+## 2026-12-18 — GDPR: draft checked against the system; code fixes
+
+**Input.** A Claude-drafted GDPR package (13 Dec, Icelandic + English, kept
+outside the repo): a privacy notice and a balancing/proportionality assessment
+for the University of Iceland DPO. Legal basis Art. 6(1)(e) (research is a
+statutory task under Act 85/2008), three-part balancing kept because Art. 21
+applies, pseudonymisation as the least intrusive route.
+
+**Review** (`docs/gdpr-review.md`). The legal frame holds, but about ten of the
+draft's *factual* claims about the system weren't true. Among them: author
+names were sent in every extraction prompt; anyone could filter the app by
+impact type + evidence level and get named authors with a judgement (the risk the
+assessment itself calls the main one); no affiliation is stored at all; the app
+does show excerpts and thumbnails; Supabase is missing from the processors list,
+and GitHub Actions does the weekly indexing in the US; the "local model" is the
+not-yet-running Elja plan; `search` and the old `swift-processor` served names
+and text without the passphrase.
+
+**Found along the way** (from the 14 Dec weekly-run log):
+- Withdrawn works (404 on RC) were only flagged; their text stayed searchable.
+- The weekly indexer has no Anthropic key, so new works are embedded but never
+  coded. (The corpus master list is now 6,869.)
+- **The stored extraction schema had reverted to v1** ("5 array + 7 text + 6
+  custom"). The app's schema builder fell back to a hard-coded v1 core when
+  nothing was stored, appended the custom dimensions and saved the result.
+  `load_schema()` preferred the stored copy, so any extraction run since would
+  have coded with the v1 vocabulary. Worth checking whether the 2026-09-02 top-up
+  (228 rows) ran before or after that happened.
+
+**Fixed (code):** author out of the extraction prompt; impact dims aggregate-only
+(app + `search`); passphrase on `search` POST; `swift-processor` → 410 stub (now
+in the deploy list); dead Vercel `api/` removed; withdrawn works purged on 404 +
+`sweep_withdrawn()` in full runs (guarded against a truncated master list,
+purges only on a confirmed 404); `load_schema()` = local core + stored customs
+only; schema builder stores customs only and keeps classifier `filter_config`
+entries; personal-data rule in the extraction system prompt and the image
+prompts (`PEOPLE_RULE`), not yet applied to already-coded rows; the app's
+built-in core filters win over stale stored copies.
+
+**Verified:** production build passes; the changed edge functions add no Deno
+type errors (two pre-existing `err: unknown` errors remain); `search` run locally
+(OpenAI and Supabase stubbed): 401 without or with a wrong key, impact filters
+ignored, theme filters still applied; pipeline logic unit-tested against a fake
+DB (11/11): prompt without author, local core + merged customs, purge scope,
+sweep guard and 404 confirmation. Not tested against the live DB.
+
 ## 2026-10-02 → 10-31 — UI fixes, capped enrichment cost, grant text, Elja HPC
 
 **UI fixes (shipped to `main`).** `f05478c`: the Filters panel was illegible in

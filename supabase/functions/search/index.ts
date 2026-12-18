@@ -2,11 +2,21 @@
 // Deno runtime: fetch is built-in, no package.json needed.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are injected automatically.
 // You must add OPENAI_API_KEY in: Supabase dashboard → Edge Functions → Secrets
+// APP_PASSPHRASE: POST (search) requires the x-app-key header, like the other
+// data-serving functions — results carry author names and text passages.
+// GET (the public filter config) stays open.
+
+// Evaluative impact dimensions are aggregate-only (Corpus Analytics). They are
+// never usable as per-work search filters, so the app cannot list named authors
+// next to an impact judgement (see docs/gdpr-review.md).
+const AGGREGATE_ONLY_FILTERS = new Set([
+  "impact_types", "impact_evidence_level", "impact_scope_domain",
+]);
 
 const CORS = {
   "Access-Control-Allow-Origin":  "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-app-key",
   "Access-Control-Max-Age":       "86400",
 };
 
@@ -43,6 +53,14 @@ Deno.serve(async (req) => {
     return Response.json({ error: "POST required" }, { status: 405, headers: CORS });
   }
 
+  const expected = Deno.env.get("APP_PASSPHRASE");
+  if (!expected) {
+    return Response.json({ error: "APP_PASSPHRASE secret not set in this edge function" }, { status: 500, headers: CORS });
+  }
+  if (req.headers.get("x-app-key") !== expected) {
+    return Response.json({ error: "Unauthorized — check the access passphrase in ⚙ settings" }, { status: 401, headers: CORS });
+  }
+
   let query: string, limit: number, filters: Record<string, string[]>,
       customCategories: { description: string }[];
   try {
@@ -54,6 +72,9 @@ Deno.serve(async (req) => {
     return Response.json({ error: "query is required" }, { status: 400, headers: CORS });
   }
 
+  filters = Object.fromEntries(
+    Object.entries(filters ?? {}).filter(([k]) => !AGGREGATE_ONLY_FILTERS.has(k))
+  );
   const hasFilters = Object.values(filters).some(
     (arr) => Array.isArray(arr) && arr.length > 0
   );
@@ -105,7 +126,7 @@ Deno.serve(async (req) => {
       const ids      = [...best.keys()].join(",");
       const metaRes  = await fetch(
         SUPABASE_URL + "/rest/v1/expositions?select=id,research_approach,artistic_medium," +
-          "methodological_framing,impact_types,impact_evidence_level,impact_scope_domain," +
+          "methodological_framing," +
           "research_themes,relevance_reach,geographic_context,published_in,custom_metadata&id=in.(" + ids + ")",
         { headers: sbHeaders }
       );

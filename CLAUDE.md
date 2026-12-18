@@ -39,7 +39,12 @@ The app's semantic-search URL now points **directly at the `search` function**
 (`…/functions/v1/search`) — so deploy `search` for search changes:
 `npx supabase@latest functions deploy search --no-verify-jwt --project-ref tnxmralkmylmkeesblvj`.
 (Historically the live function was named `swift-processor`; the app was
-repointed to `search` in early Sept 2026 and that older name is now deprecated.)
+repointed to `search` in early Sept 2026. Since 2026-12-18 `swift-processor` is
+a stub answering **410 Gone**: the old copy served data without the passphrase.)
+`search` **POST requires `x-app-key`** (GET, the public filter config, does
+not). **Impact type / evidence level / impact scope are aggregate-only**: they are
+not per-work filters, in the app (`AGGREGATE_ONLY_FILTERS`) or server-side, so
+the app never lists named authors next to an impact judgement (GDPR).
 Each result also carries `media_count` (count of `exposition_media` rows for
 that exposition), so the app flags works with analysed images/recovered text.
 
@@ -47,9 +52,13 @@ that exposition), so the app flags works with analysed images/recovered text.
 
 Schema-driven: `array_dimensions` become filter chips + Chart Builder dims;
 `text_dimensions` are searchable text; `nested_dimensions` are grouped records.
-`load_schema()` prefers a stored `pipeline_config.extraction_schema`, else this
-local file (the impact-v2 migration cleared the stored copy, so the local file
-is authoritative).
+**The local file is the only source of the core schema.** `load_schema()` takes
+the core from it and merges in only `custom_dimensions` from
+`pipeline_config.extraction_schema`. The schema builder stores custom dimensions
+only. (Before 2026-12-18 the stored copy won outright, and the schema builder had
+re-saved a **v1** core there; see `docs/gdpr-review.md` §3.) The system prompt
+carries a **personal-data rule** (no sensitive traits, no private individuals
+named). The image prompts in `rc_multimodal.py` carry the matching `PEOPLE_RULE`.
 
 **Two axes, by deliberate design:**
 - **IMPACT** = a *claimed kind of change* the work produces. Must be an EXPLICIT
@@ -118,7 +127,8 @@ npx supabase@latest functions deploy <name> --no-verify-jwt --project-ref tnxmra
 
 **Deploys are now automatic** (since 2026-09-18): pushing to `main` triggers
 `.github/workflows/deploy.yml` (frontend → GitHub Pages) and
-`.github/workflows/deploy-functions.yml` (all 6 edge functions, whenever
+`.github/workflows/deploy-functions.yml` (all 7 edge functions incl. the
+`swift-processor` stub, whenever
 `supabase/functions/**` changed) via a `SUPABASE_ACCESS_TOKEN` repo secret.
 The manual command above is now only a fallback for a broken Action or a
 one-off out-of-band deploy — no need to SSH into the server after a merge.
@@ -219,7 +229,24 @@ one-off out-of-band deploy — no need to SSH into the server after a merge.
 - **Security**: the Supabase `service_role` key was pasted in chat earlier and
   has not been rotated. Rotating regenerates all project keys (disruptive) —
   still worth doing; time it deliberately on a stable connection (update
-  `~/rc-keys.env`, re-set the edge-function secrets, redeploy).
+  `~/rc-keys.env`, re-set the edge-function secrets, **and the GitHub repo secret
+  `SUPABASE_SERVICE_KEY` used by `update-index.yml`**, redeploy).
+- **GDPR** (2026-12): a privacy notice + balancing/proportionality assessment
+  (IS/EN, Art. 6(1)(e)) was drafted outside the repo for the University of
+  Iceland DPO. `docs/gdpr-review.md` checks its claims against the system. Code
+  fixes have landed; still open: the draft's wording (affiliation, "not
+  republished", processors incl. **Supabase** and GitHub Actions, Elja instead of
+  "own equipment", app users), the DPAs and Supabase region, the retention
+  period, the DPO review, and a privacy panel in the app.
+- **Withdrawn works**: a 404 from RC now **purges** the work's chunks, media,
+  author/title/abstract and free-text fields, keeping the id, flag and
+  categorical codes (`mark_unavailable`). Full weekly runs also call
+  `sweep_withdrawn()`, which re-checks indexed ids missing from RC's master list
+  and purges only on a confirmed 404.
+- **Weekly indexer doesn't code new works**: `update-index.yml` has no
+  `ANTHROPIC_API_KEY` secret, so new expositions are embedded but never
+  extracted, and pile up as "pending". If a key is added, also pass
+  `--model claude-sonnet-4-6` (the code default is still Haiku). Decision open.
 
 ## Conventions
 

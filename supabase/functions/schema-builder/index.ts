@@ -46,27 +46,23 @@ Rules:
 - Only propose dimensions that are genuinely useful for finding artistic research
 - If the document does not suggest useful new dimensions, return {"new_dimensions": [], "summary": "No new dimensions identified."}`;
 
-const DEFAULT_SCHEMA = {
-  version: "1.0",
-  system_prompt: "You are a research analyst specialising in artistic research. Extract structured metadata from exposition texts for the Research Catalogue (researchcatalogue.net).\n\nReturn ONLY a valid JSON object — no prose, no markdown fences. Use null for fields where the information is not present. Be conservative: only include what is explicitly stated or clearly demonstrated in the text.",
-  array_dimensions: [
-    { key: "research_approach",      label: "Research Approach",      app_filter: true,  prompt: "Array of research approaches.",  values: ["practice-based","theoretical","collaborative","participatory","autoethnographic","speculative","performative","experimental","historical","comparative"] },
-    { key: "artistic_medium",        label: "Artistic Medium",        app_filter: true,  prompt: "Array of artistic media.",         values: ["performance","sound","video","installation","painting","ceramics","drawing","photography","text","textile","sculpture","digital","architecture"] },
-    { key: "methodological_framing", label: "Methodological Framing", app_filter: true,  prompt: "Array of methodological framings.", values: ["phenomenological","material","archival","ethnographic","process-based","embodied","relational","site-specific"] },
-    { key: "geographic_context",     label: "Geographic Context",     app_filter: false, prompt: "Array of geographic contexts.",    values: [] },
-    { key: "impact_types",           label: "Impact Type",            app_filter: true,  prompt: "Array of impact types.",           values: ["community engagement","cultural preservation","environmental","social justice","health and wellbeing","education","cross-cultural dialogue","public space","policy influence","economic"] },
-  ],
-  text_dimensions: [
-    { key: "research_question" }, { key: "methods_described" }, { key: "key_findings" },
-    { key: "materials_tools"  }, { key: "theoretical_refs"  }, { key: "impact_scope"  },
-    { key: "impact_evidence_level" },
-  ],
-  nested_dimensions: {
-    impact_potential: { fields: { beneficiaries: "", goals: "", applications: "" } },
-    impact_actual:    { fields: { outcomes: "", communities: "", partnerships: "", policy_changes: "", public_engagement: "" } },
-  },
-  custom_dimensions: [],
-};
+// The CORE extraction schema (v2.4) lives in pipeline/extraction_schema.json
+// and is versioned in git. This function stores and edits ONLY the
+// user-added custom_dimensions in pipeline_config.extraction_schema; the
+// pipeline merges those into its local core. It used to fall back to a
+// hard-coded v1 core and save it, which then overrode v2.4 in every extraction
+// run (docs/gdpr-review.md §3).
+const CORE_KEYS = [
+  "research_approach", "artistic_medium", "methodological_framing",
+  "geographic_context", "impact_types", "impact_evidence_level",
+  "impact_scope_domain", "research_themes", "relevance_reach",
+  "research_question", "methods_described", "key_findings", "materials_tools",
+  "theoretical_refs", "debates_addressed", "impact_potential", "impact_actual",
+];
+const CORE_KEY_SET = new Set(CORE_KEYS);
+
+const STORED_NOTE =
+  "custom_dimensions only; the core schema is pipeline/extraction_schema.json";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -80,10 +76,11 @@ Deno.serve(async (req) => {
         { headers: { apikey: KEY, Authorization: "Bearer " + KEY } }
       );
       const rows = r.ok ? await r.json() : [];
-      const schema = rows[0]?.value ?? DEFAULT_SCHEMA;
-      return Response.json({ schema }, { headers: CORS });
+      const custom = (rows[0]?.value?.custom_dimensions ?? [])
+        .filter((d: any) => d?.key && !CORE_KEY_SET.has(d.key));
+      return Response.json({ schema: { note: STORED_NOTE, custom_dimensions: custom } }, { headers: CORS });
     } catch {
-      return Response.json({ schema: DEFAULT_SCHEMA }, { headers: CORS });
+      return Response.json({ schema: { note: STORED_NOTE, custom_dimensions: [] } }, { headers: CORS });
     }
   }
   if (req.method !== "POST") {
@@ -148,12 +145,14 @@ Deno.serve(async (req) => {
       { headers: sbHeaders }
     );
     const configRows  = configRes.ok ? await configRes.json() : [];
-    const currentSchema: typeof DEFAULT_SCHEMA = configRows[0]?.value ?? DEFAULT_SCHEMA;
+    // Only the custom dimensions are kept from whatever is stored; a stale core
+    // (e.g. the old v1 fallback) is dropped on the next save.
+    const currentCustom: any[] = (configRows[0]?.value?.custom_dimensions ?? [])
+      .filter((d: any) => d?.key && !CORE_KEY_SET.has(d.key));
 
     const existingKeys = [
-      ...currentSchema.array_dimensions.map((d: any) => d.key),
-      ...currentSchema.text_dimensions.map((d: any) => d.key),
-      ...(currentSchema.custom_dimensions ?? []).map((d: any) => d.key),
+      ...CORE_KEYS,
+      ...currentCustom.map((d: any) => d.key),
     ].join(", ");
 
     // 2. Build Claude message — support PDF (base64) and plain text
@@ -197,15 +196,14 @@ Deno.serve(async (req) => {
       raw = parts[1].replace(/^json\s*/, "").trim();
     }
     const result = JSON.parse(raw);
-    const newDimensions: any[] = result.new_dimensions ?? [];
+    const takenKeys = new Set([...CORE_KEYS, ...currentCustom.map((d: any) => d.key)]);
+    const newDimensions: any[] = (result.new_dimensions ?? [])
+      .filter((d: any) => d?.key && !takenKeys.has(d.key));
 
-    // 4. Merge new dimensions into schema
+    // 4. Merge new dimensions into the stored custom-only schema
     const updatedSchema = {
-      ...currentSchema,
-      custom_dimensions: [
-        ...(currentSchema.custom_dimensions ?? []),
-        ...newDimensions,
-      ],
+      note: STORED_NOTE,
+      custom_dimensions: [...currentCustom, ...newDimensions],
     };
 
     // 5. Save updated schema to Supabase pipeline_config
@@ -219,16 +217,28 @@ Deno.serve(async (req) => {
       }),
     });
 
-    // 6. Build updated filter config and save it too
+    // 6. Update filter_config: append the new array dims, KEEP existing entries
+    // (classifier runs write their own, e.g. SDG labels). Core filters are
+    // built into the app and are not stored here.
+    const fcRes = await fetch(
+      SUPABASE_URL + "/rest/v1/pipeline_config?select=value&key=eq.filter_config",
+      { headers: sbHeaders }
+    );
+    const fcRows = fcRes.ok ? await fcRes.json() : [];
+    const added = newDimensions
+      .filter((d: any) => d.app_filter && d.type === "array")
+      .map((d: any) => ({
+        key:    d.key,
+        label:  d.label,
+        tip:    d.app_tip ?? "",
+        values: d.values ?? [],
+      }));
+    const addedKeys = new Set(added.map((d) => d.key));
     const filterConfig = [
-      ...updatedSchema.array_dimensions.filter((d: any) => d.app_filter),
-      ...newDimensions.filter((d: any) => d.app_filter && d.type === "array"),
-    ].map((d: any) => ({
-      key:    d.key,
-      label:  d.label,
-      tip:    d.app_tip ?? "",
-      values: d.values ?? [],
-    }));
+      ...((Array.isArray(fcRows[0]?.value) ? fcRows[0].value : []) as any[])
+        .filter((d) => d?.key && !CORE_KEY_SET.has(d.key) && !addedKeys.has(d.key)),
+      ...added,
+    ];
 
     await fetch(SUPABASE_URL + "/rest/v1/pipeline_config", {
       method:  "POST",

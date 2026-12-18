@@ -55,10 +55,23 @@ DEFAULT_MAX_IMGS = 8
 DEFAULT_DELAY    = 0.5
 DECORATIVE_MAX_WORDS = 12            # descriptions this short → skip extract step
 
+# Data-protection rule for any person visible in an image (docs/gdpr-review.md
+# §1 #7). Appended to the describe system prompt and repeated in both describe
+# prompts. Transcription of authored in-image text stays verbatim (it is the
+# researcher's own published text), but no one is identified from appearance.
+PEOPLE_RULE = (
+    "PEOPLE: if people are visible, describe them only generically and only as "
+    "far as the work requires (e.g. 'a performer', 'two people seated at a "
+    "table'). Never identify or name anyone from their appearance, and never "
+    "state or guess a person's health, disability, ethnicity or race, religion, "
+    "sexual orientation, political views or age beyond 'child'/'adult'."
+)
+
 DESCRIBE_SYSTEM = (
     "You are assisting a study of artistic research on the Research Catalogue "
     "(researchcatalogue.net). Your task is to describe images from RC expositions "
     "accurately and literally — only what you can see, nothing inferred."
+    + "\n\n" + PEOPLE_RULE
 )
 
 DESCRIBE_PROMPT = (
@@ -71,6 +84,8 @@ DESCRIBE_PROMPT = (
     "(c) process / studio material\n"
     "(d) incidental (a venue, a person, a slide)\n\n"
     "Do NOT speculate about meaning, intent, or research method in this step. "
+    "Describe any people generically; never identify them or infer personal "
+    "characteristics (see PEOPLE in your instructions). "
     "Keep to 60–120 words. If the image is decorative or contentless "
     "(e.g. a plain colour block, a divider), say so in five words and stop."
 )
@@ -86,7 +101,8 @@ DESCRIBE_OCR_PROMPT = (
     "A 60–120 word literal description of what is visible — subjects, setting, "
     "medium if evident, composition, and whether the image is (a) an artwork, "
     "(b) documentation, (c) process material, or (d) incidental. Do not speculate "
-    "about meaning or method.\n\n"
+    "about meaning or method. Describe any people generically; never identify "
+    "them or infer personal characteristics (see PEOPLE in your instructions).\n\n"
     "TRANSCRIPTION:\n"
     "Transcribe ONLY text you can read clearly and with high confidence, word for "
     "word, in its original language and reading order. You MUST obey these rules:\n"

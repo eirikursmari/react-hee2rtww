@@ -278,36 +278,111 @@ def fetch_expo_json(expo_id: int):
 
 
 def mark_unavailable(sb: Client, expo_id: int):
-    """Flag an exposition whose content 404s on RC so it is excluded from
-    pending-extraction counts and skipped by future --extract-only runs."""
+    """An exposition whose content 404s on RC has been withdrawn or unpublished
+    by its author. Flag it (so it is excluded from pending-extraction counts and
+    skipped by later runs) AND purge what we hold of its content: searchable
+    chunks, image descriptions/OCR, and the author/title/abstract and free-text
+    extractions. Kept: the id, the flag, venue/date/language and the categorical
+    codes, so aggregate statistics don't shift silently and can report "N
+    withdrawn". Re-indexing with --force restores everything if the work returns.
+    See docs/gdpr-review.md §2."""
+    blank = {"unavailable": True, "title": "", "author": "", "abstract": "",
+             "keywords": []}
+    for k in STANDARD_TEXT_KEYS:
+        blank[k] = None
+    for k in STANDARD_NESTED_KEYS:
+        blank[k] = None
     try:
-        sb.table("expositions").update({"unavailable": True}).eq("id", expo_id).execute()
-        log.info("  Marked %d unavailable (404 from RC)", expo_id)
+        sb.table("expositions").update(blank).eq("id", expo_id).execute()
+        sb.table("exposition_chunks").delete().eq("exposition_id", expo_id).execute()
+        try:
+            sb.table("exposition_media").delete().eq("exposition_id", expo_id).execute()
+        except Exception as e:   # table absent in older deployments
+            log.debug("  exposition_media purge skipped for %d: %s", expo_id, e)
+        log.info("  Marked %d unavailable (404 from RC) and purged its content", expo_id)
     except Exception as e:
-        log.warning("  Could not mark %d unavailable: %s", expo_id, e)
+        log.warning("  Could not mark/purge %d: %s", expo_id, e)
+
+
+def sweep_withdrawn(sb: Client, master_ids: Optional[set] = None,
+                    check_missing: bool = True):
+    """Catch works withdrawn AFTER they were indexed (the normal run skips
+    already-indexed ids, so it would never notice).
+
+    1. Re-purge every row already flagged `unavailable` (idempotent; also the
+       one-off cleanup for rows flagged before purging existed).
+    2. If `master_ids` is given: indexed ids no longer in RC's master list are
+       re-checked one by one, and purged only on a definitive 404, so a
+       truncated or glitchy master list can never cause a mass purge.
+    """
+    rows = fetch_all_expositions_from_db(sb, "id,unavailable")
+    flagged = [r["id"] for r in rows if r.get("unavailable")]
+    for expo_id in flagged:
+        mark_unavailable(sb, expo_id)
+    log.info("Withdrawn sweep: re-purged %d flagged row(s)", len(flagged))
+
+    if not (check_missing and master_ids):
+        return
+    if len(master_ids) < 0.9 * len(rows):
+        log.warning("Withdrawn sweep: master list (%d) is much smaller than the DB "
+                    "(%d) — skipping the missing-id check this run",
+                    len(master_ids), len(rows))
+        return
+    missing = [r["id"] for r in rows
+               if not r.get("unavailable") and r["id"] not in master_ids]
+    purged = 0
+    for expo_id in missing:
+        if fetch_expo_json(expo_id) is NOT_FOUND:
+            mark_unavailable(sb, expo_id)
+            purged += 1
+        time.sleep(REQUEST_DELAY)
+    log.info("Withdrawn sweep: %d indexed id(s) not in master list, %d confirmed "
+             "404 and purged", len(missing), purged)
 
 # ── Schema loading ────────────────────────────────────────────────────────────
 
 def load_schema(sb: Optional[Client] = None) -> dict:
-    """Load extraction schema: try Supabase pipeline_config first, fall back to local JSON."""
+    """Load the extraction schema.
+
+    The core schema (system prompt, array/text/nested dimensions) ALWAYS comes
+    from the local, versioned `extraction_schema.json`. From the copy stored in
+    Supabase `pipeline_config.extraction_schema` only `custom_dimensions` are
+    merged in (those are what the app's schema builder adds).
+
+    Why: the stored copy used to win outright, and the schema builder can save
+    an outdated core (its fallback was the v1 schema). Every extraction run would
+    then silently code with the v1 vocabulary. See docs/gdpr-review.md §3."""
+    local = Path(__file__).parent / "extraction_schema.json"
+    if not local.exists():
+        log.error("No extraction schema found — create pipeline/extraction_schema.json")
+        sys.exit(1)
+    with open(local) as f:
+        schema = json.load(f)
+    log.info("Loaded core extraction schema v%s from %s",
+             schema.get("version", "?"), local)
+
     if sb:
         try:
             r = sb.table("pipeline_config").select("value").eq("key", "extraction_schema").execute()
-            if r.data:
-                log.info("Loaded extraction schema from Supabase")
-                return r.data[0]["value"]
+            stored = r.data[0]["value"] if r.data else None
+            if stored:
+                core_keys = {d["key"] for k in ("array_dimensions", "text_dimensions")
+                             for d in schema.get(k, [])} | set(schema.get("nested_dimensions", {}))
+                custom = [d for d in stored.get("custom_dimensions", [])
+                          if d.get("key") and d["key"] not in core_keys]
+                schema["custom_dimensions"] = custom
+                if stored.get("array_dimensions"):
+                    log.warning("Stored schema in Supabase carries its own core (v%s) — "
+                                "IGNORED; using local core v%s and merging %d stored "
+                                "custom dimension(s). The next schema-builder save "
+                                "drops the stale core.",
+                                stored.get("version", "?"), schema.get("version", "?"),
+                                len(custom))
+                else:
+                    log.info("Merged %d custom dimension(s) from Supabase", len(custom))
         except Exception as e:
-            log.warning("Could not load schema from Supabase (%s), trying local file", e)
-
-    local = Path(__file__).parent / "extraction_schema.json"
-    if local.exists():
-        with open(local) as f:
-            schema = json.load(f)
-        log.info("Loaded extraction schema from %s", local)
-        return schema
-
-    log.error("No extraction schema found — create pipeline/extraction_schema.json")
-    sys.exit(1)
+            log.warning("Could not read stored schema (%s) — local core only", e)
+    return schema
 
 
 def build_schema_string(schema: dict) -> str:
@@ -341,9 +416,11 @@ def build_extraction_prompt(title: str, author: str, abstract: str, body: str,
     schema_str = build_schema_string(schema) if schema else ""
     excerpt    = body[:EXTRACT_TEXT_MAX] if body else ""
     truncated  = "…[truncated]" if len(body) > EXTRACT_TEXT_MAX else ""
+    # `author` is deliberately NOT sent: no extracted dimension needs it, and
+    # leaving it out keeps author names out of the extraction calls (data
+    # minimisation, docs/gdpr-review.md). The parameter stays for API stability.
     return (
         f"Title: {title}\n"
-        f"Author: {author}\n"
         f"Abstract: {abstract[:800] if abstract else '(none)'}\n"
         f"Content: {excerpt}{truncated}\n\n"
         f"Extract metadata using this JSON structure:\n{schema_str}"
@@ -515,8 +592,8 @@ def index_exposition(openai: OpenAI, sb: Client, expo: dict, anthropic_client=No
 
     content = fetch_expo_json(expo_id)
     if content is NOT_FOUND:
-        upsert_exposition(sb, expo, None, schema)
-        mark_unavailable(sb, expo_id)
+        upsert_exposition(sb, expo, None, schema)   # row needed so is_indexed() skips it
+        mark_unavailable(sb, expo_id)               # …then blanked immediately
         return
 
     full_title = expo.get("title", "") or ""
@@ -919,6 +996,8 @@ def run(force: bool = False, extract_only: bool = False, limit: Optional[int] = 
     else:
         expositions = fetch_internal_research()
         log.info("Found %d expositions in master list", len(expositions))
+        if not (peer_reviewed or limit):
+            sweep_withdrawn(sb, {e.get("id") for e in expositions if e.get("id")})
 
     if peer_reviewed:
         before = len(expositions)

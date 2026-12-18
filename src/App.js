@@ -85,14 +85,14 @@ async function fetchKeywordResults(query) {
   return data.expositions ?? data.results ?? [];
 }
 
-async function fetchSemanticResults(rawUrl, query, limit = 10, filters = {}, customCategories = []) {
+async function fetchSemanticResults(rawUrl, appKey, query, limit = 10, filters = {}, customCategories = []) {
   const apiUrl = rawUrl.replace(/^[<\s]+|[>\s]+$/g, "");
   const activeFilters = Object.fromEntries(
     Object.entries(filters).filter(([, v]) => Array.isArray(v) && v.length > 0)
   );
   const res = await fetch(apiUrl, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-app-key": appKey || "" },
     body: JSON.stringify({ query, limit, filters: activeFilters, customCategories }),
   });
   if (!res.ok) {
@@ -100,6 +100,7 @@ async function fetchSemanticResults(rawUrl, query, limit = 10, filters = {}, cus
     let parsed = {};
     try { parsed = JSON.parse(body); } catch {}
     const detail = parsed.error || body.slice(0, 200) || res.statusText;
+    if (res.status === 401) throw new Error(`Semantic search needs the access passphrase — set it in ⚙ settings. (${detail})`);
     throw new Error(`Semantic search ${res.status} (${res.url}): ${detail}`);
   }
   const data = await res.json();
@@ -461,20 +462,10 @@ const FILTER_OPTIONS = [
       "phenomenological", "material", "archival", "ethnographic",
       "process-based", "embodied", "relational", "site-specific",
     ]},
-  { label: "Impact Type", key: "impact_types",
-    tip: "The kind(s) of change the work produces — not the pathway through which change happens.",
-    values: [
-      "cultural preservation", "environmental", "social justice",
-      "health & wellbeing", "education", "cross-cultural dialogue",
-      "policy influence", "economic", "aesthetic / experiential",
-      "epistemic / methodological", "pedagogical",
-    ]},
-  { label: "Evidence Level", key: "impact_evidence_level",
-    tip: "How strongly the work's impact claims are backed: asserted → documented → externally validated.",
-    values: ["asserted", "documented", "externally validated"]},
-  { label: "Impact Scope", key: "impact_scope_domain",
-    tip: "Whether impact stays within art/research (field-internal) or reaches beyond it (societal).",
-    values: ["field-internal", "societal"]},
+  // Impact type / evidence level / impact scope are deliberately NOT per-work
+  // filters: they are evaluative, and filtering by them lists named authors
+  // next to a judgement. They stay available in aggregate (Corpus Analytics,
+  // Chart Builder). See AGGREGATE_ONLY_FILTERS and docs/gdpr-review.md.
   { label: "Research Themes", key: "research_themes",
     tip: "The artistic-research concerns the work engages (its preoccupations, not its medium). Vocabulary derived from the peer-reviewed corpus by topic modelling.",
     values: [
@@ -541,12 +532,22 @@ const FILTER_OPTIONS = [
 // like SDG) with the built-in FILTER_OPTIONS, instead of replacing them.
 // A classifier run writes only its own entry to pipeline_config.filter_config,
 // so replacing would wipe the built-in dimensions; keep both, dynamic last,
-// dynamic winning on a key collision.
+// built-in winning on a key collision.
+
+// Evaluative dimensions kept out of per-work filtering (mirrored server-side in
+// the search function), even if a stored filter_config lists them.
+const AGGREGATE_ONLY_FILTERS = new Set([
+  "impact_types", "impact_evidence_level", "impact_scope_domain",
+]);
+
 function mergeFilterOptions(dynamic) {
   if (!Array.isArray(dynamic) || dynamic.length === 0) return FILTER_OPTIONS;
   const byKey = new Map(FILTER_OPTIONS.map((f) => [f.key, f]));
+  // Built-in entries are authoritative for core dimensions: a stored
+  // filter_config may carry stale (v1) copies of them. Dynamic entries only ADD
+  // dimensions (classifier labels such as SDG, custom schema dimensions).
   for (const f of dynamic) {
-    if (f && f.key) byKey.set(f.key, f);
+    if (f && f.key && !AGGREGATE_ONLY_FILTERS.has(f.key) && !byKey.has(f.key)) byKey.set(f.key, f);
   }
   return Array.from(byKey.values());
 }
@@ -1339,7 +1340,7 @@ export default function App() {
         const activeCats = customCats
           .filter(c => activeCustomCatIds.has(c.id))
           .map(c => ({ description: c.description }));
-        results  = await fetchSemanticResults(semanticUrl, q, resultLimit, filters, activeCats);
+        results  = await fetchSemanticResults(semanticUrl, appKey, q, resultLimit, filters, activeCats);
         semantic = true;
       } else {
         results = (await fetchKeywordResults(q)).filter(e => e.title?.trim()).slice(0, resultLimit);
