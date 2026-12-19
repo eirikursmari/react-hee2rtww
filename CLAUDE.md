@@ -245,12 +245,13 @@ one-off out-of-band deploy — no need to SSH into the server after a merge.
   categorical codes (`mark_unavailable`). Full weekly runs also call
   `sweep_withdrawn()`, which re-checks indexed ids missing from RC's master list
   and purges only on a confirmed 404.
-- **Weekly indexer coding**: `update-index.yml` is ready to code new works with
-  Sonnet 4.6. It only needs the `ANTHROPIC_API_KEY` **repo secret**, which isn't
-  set yet. Until it is, each run shows a warning and new works stay "pending".
-  Once it's set, clear the backlog once with a manual run (`extract_only=true`;
-  `pending_only` defaults to true). Setting `pending_only=false` would also re-code
-  the ~3.6k old v1 rows (~$150).
+- **Weekly indexer coding**: `update-index.yml` codes new works with Sonnet 4.6
+  (`ANTHROPIC_API_KEY` repo secret set 2026-12-18) and passes `--core-only`: the
+  stored custom dimensions are left out of extraction, only the v2.4 core is
+  coded. A final step runs `--classify-only` so new works get SDG labels.
+  Extraction now *merges* into `custom_metadata` (it used to overwrite it, wiping
+  `sdg_labels`). Manual `extract_only` runs default to `pending_only=true`;
+  `pending_only=false` would also re-code the ~3.6k old v1 rows (~$150).
 
 ## Conventions
 

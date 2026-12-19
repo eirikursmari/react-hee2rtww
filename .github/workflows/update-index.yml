@@ -51,7 +51,9 @@ jobs:
             echo "::warning title=No extraction::ANTHROPIC_API_KEY secret is not set — new expositions are embedded but NOT coded (they stay 'pending' in Corpus Analytics)."
           fi
           # Pinned extraction model, same as the coded peer-reviewed set.
-          ARGS="--model claude-sonnet-4-6"
+          # --core-only: custom schema-builder dimensions stay out, so new
+          # codings use the same prompt as the coded peer-reviewed set.
+          ARGS="--model claude-sonnet-4-6 --core-only"
           if [ "${{ github.event.inputs.force }}" = "true" ]; then
             ARGS="$ARGS --force"
           fi
@@ -65,3 +67,12 @@ jobs:
             ARGS="$ARGS --limit ${{ github.event.inputs.limit }}"
           fi
           python pipeline.py $ARGS
+
+      - name: Label works missing classifier labels (SDG)
+        # Only works without labels are sent (no --force); free external API.
+        working-directory: pipeline
+        env:
+          OPENAI_API_KEY:       ${{ secrets.OPENAI_API_KEY }}
+          SUPABASE_URL:         ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: python pipeline.py --classify-only

@@ -58,6 +58,17 @@ the ~3.6k v1 rows (~$150). What's left: add the repo secret, then do one
 manual pending-only run for the backlog. The GDPR draft's wording was also
 revised (outside the repo) to match the system.
 
+**Then: backlog run, core only.** The `ANTHROPIC_API_KEY` repo secret is set. A
+5-work test run (pending-only) coded cleanly with Sonnet 4.6 and the v2.4 core.
+It also showed a bug: the extract path *overwrote* `custom_metadata`, which holds
+the SDG labels as well as the custom dimensions, so those 5 works may have lost
+their labels. Fixed: both write paths now merge into the stored
+`custom_metadata`. New `--core-only` flag leaves the 6 stored custom dimensions
+out of extraction (core v2.4 only); the weekly workflow now always passes it,
+and gains a step that runs `--classify-only` after indexing, so works without
+SDG labels (including those 5) get them. Then a manual pending-only run for the
+~363-work backlog.
+
 ## 2026-10-02 → 10-31 — UI fixes, capped enrichment cost, grant text, Elja HPC
 
 **UI fixes (shipped to `main`).** `f05478c`: the Filters panel was illegible in

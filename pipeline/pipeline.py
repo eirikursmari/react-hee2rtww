@@ -489,6 +489,19 @@ STANDARD_TEXT_KEYS  = {"research_question", "methods_described", "key_findings",
 STANDARD_NESTED_KEYS = {"impact_potential", "impact_actual"}
 
 
+def _merged_custom_metadata(sb: Client, expo_id: int, custom: dict) -> dict:
+    """custom_metadata is shared: classifier labels (e.g. `sdg_labels`) live in
+    it too. Writing only the extracted custom dimensions used to wipe those
+    labels, so merge into the stored value instead."""
+    try:
+        r = sb.table("expositions").select("custom_metadata").eq("id", expo_id).execute()
+        current = (r.data[0].get("custom_metadata") or {}) if r.data else {}
+    except Exception as e:
+        log.warning("  Could not read custom_metadata for %d (%s); not writing custom dims", expo_id, e)
+        return None
+    return {**current, **custom}
+
+
 def upsert_exposition(sb: Client, expo: dict, metadata: Optional[dict] = None,
                       schema: Optional[dict] = None):
     row = {
@@ -527,7 +540,9 @@ def upsert_exposition(sb: Client, expo: dict, metadata: Optional[dict] = None,
                     continue
                 custom[key] = _clean_array(val) if dim.get("type") == "array" else _clean_str(val)
             if custom:
-                row["custom_metadata"] = custom
+                merged = _merged_custom_metadata(sb, expo["id"], custom)
+                if merged is not None:
+                    row["custom_metadata"] = merged
 
     sb.table("expositions").upsert(row).execute()
 
@@ -706,7 +721,9 @@ def extract_only_exposition(sb: Client, expo: dict, anthropic_client,
                 continue
             custom[key] = _clean_array(val) if dim.get("type") == "array" else _clean_str(val)
         if custom:
-            update["custom_metadata"] = custom
+            merged = _merged_custom_metadata(sb, expo_id, custom)
+            if merged is not None:
+                update["custom_metadata"] = merged
 
     sb.table("expositions").update(update).eq("id", expo_id).execute()
     time.sleep(CLAUDE_DELAY)
@@ -959,9 +976,13 @@ def run_portals_only(limit: Optional[int] = None):
 
 
 def run(force: bool = False, extract_only: bool = False, limit: Optional[int] = None,
-        peer_reviewed: bool = False, pending_only: bool = False):
+        peer_reviewed: bool = False, pending_only: bool = False, core_only: bool = False):
     openai, sb, anthropic_client = get_clients()
     schema = load_schema(sb)
+    if core_only and schema.get("custom_dimensions"):
+        log.info("--core-only: leaving %d custom dimension(s) out of extraction",
+                 len(schema["custom_dimensions"]))
+        schema["custom_dimensions"] = []
     log.info("Schema loaded — %d array + %d text + %d custom dimensions",
              len(schema.get("array_dimensions", [])),
              len(schema.get("text_dimensions", [])),
@@ -1074,6 +1095,10 @@ if __name__ == "__main__":
                     help="With --extract-only: process ONLY never-extracted rows "
                          "(no extracted_at, not unavailable) — the 'pending' count. "
                          "Does not re-extract older-schema rows the resume filter would sweep in.")
+    ap.add_argument("--core-only", action="store_true",
+                    help="Extract only the core v2.4 schema, leaving out the custom "
+                         "dimensions stored by the app's schema builder, so new codings "
+                         "stay comparable with the peer-reviewed set")
     args = ap.parse_args()
     if args.model:
         EXTRACTION_MODEL = args.model
@@ -1086,4 +1111,5 @@ if __name__ == "__main__":
         run_classifiers(force=args.force, limit=args.limit)
     else:
         run(force=args.force, extract_only=args.extract_only, limit=args.limit,
-            peer_reviewed=args.peer_reviewed, pending_only=args.pending_only)
+            peer_reviewed=args.peer_reviewed, pending_only=args.pending_only,
+            core_only=args.core_only)
