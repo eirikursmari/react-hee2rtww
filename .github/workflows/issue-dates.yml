@@ -1,0 +1,39 @@
+name: Issue dates
+
+# Stores each peer-reviewed work's journal issue and its publication date
+# in custom_metadata.issue, and marks editorials and site pages (see pipeline/issue_dates.py).
+# Run first with apply=false and read the report in the run summary.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Write the changes (false = dry run, report only)"
+        required: false
+        default: "false"
+
+jobs:
+  issues:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r pipeline/requirements.txt
+
+      - name: Issue dates
+        working-directory: pipeline
+        env:
+          SUPABASE_URL:         ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          if [ "${{ github.event.inputs.apply }}" = "true" ]; then
+            python issue_dates.py --apply
+          else
+            python issue_dates.py
+          fi

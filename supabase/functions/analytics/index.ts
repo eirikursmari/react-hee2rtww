@@ -66,7 +66,41 @@ async function fetchAllExpositions(supabaseUrl: string, headers: Record<string, 
     if (rows.length < PAGE) break;
     from += PAGE;
   }
-  return all;
+  return normaliseRows(all);
+}
+
+// Dating and exclusions, from custom_metadata.issue (pipeline/issue_dates.py):
+// - the year is the publication date of the work's journal issue where known;
+//   the RC record-creation date is only the fallback (it often precedes
+//   publication). created_at is overwritten here so every count and chart uses
+//   it; the original stays in record_created_at.
+// - editorials and journal site pages are not research expositions: they are
+//   left out of every count and chart.
+let EXCLUDED = { editorial: 0, site_page: 0 };
+function normaliseRows(rows: any[]): any[] {
+  EXCLUDED = { editorial: 0, site_page: 0 };
+  const out: any[] = [];
+  for (const r of rows) {
+    const iss = r.custom_metadata?.issue;
+    if (iss?.kind === "editorial" || iss?.kind === "site_page") { EXCLUDED[iss.kind as "editorial" | "site_page"]++; continue; }
+    out.push(iss?.date ? { ...r, created_at: iss.date, record_created_at: r.created_at, year_source: "issue" }
+                       : { ...r, year_source: "created" });
+  }
+  return out;
+}
+
+function yearSourceLine(rows: any[]): string {
+  const byIssue = rows.filter((r) => r.year_source === "issue").length;
+  const per: Record<string, number> = {};
+  for (const r of rows) {
+    if (!r.custom_metadata?.issue?.jss_migrated) continue;
+    const y = extractYear(r.created_at || "");
+    if (y) per[periodOf(y)] = (per[periodOf(y)] || 0) + 1;
+  }
+  const mig = Object.entries(per).map(([p, n]) => `${p} ${n}`).join(", ");
+  return `YEAR SOURCE: ${byIssue} of ${rows.length} works are dated by their journal issue's publication date; ${rows.length - byIssue} by the RC record's creation date (no issue date known).` +
+    (mig ? ` JSS issues 1–6 carry the date of their 2018 move onto RC, not their original issue date: ${mig}.` : "") +
+    ` Left out as not research expositions: ${EXCLUDED.editorial} editorials, ${EXCLUDED.site_page} journal site pages.`;
 }
 
 function dist(rows: any[], key: string, isArray = false): [string, number][] {
@@ -415,6 +449,7 @@ function buildCrossTabs(prRows: any[], withImpactByYear: boolean): string {
 
   return `
 CROSS-TABULATIONS — PEER-REVIEWED SUBSET, ${n} works with extracted metadata (out of ${prRows.length}).
+${yearSourceLine(prRows)}
 Complete counts (no top-N cut-off); values with zero works are omitted. Labels are multi-label, so rows
 within a group can sum to more than its n. Journals: ${PR_JOURNALS.map(([s, p]) => `${s} = "${p}"`).join("; ")}.
 
@@ -443,7 +478,8 @@ ${offLines || "  none"}
 // How the data were made. Sent to the model with every question, so that it
 // attaches the right caveats itself (it cannot see any of this in the counts).
 const METHODS_NOTE = `HOW THE DATA WERE MADE — read before interpreting; state the caveats that bear on your answer.
-- YEAR is taken from the Research Catalogue record's creation date ("created", else "date"). An exposition is often created before its journal issue appears, so a year may precede publication; this has not been checked against publication dates. Say so when a claim depends on exact years.
+- YEAR is the publication date of the work's journal issue (from RC's master list) where known, otherwise the RC record's creation date, which often precedes publication; the YEAR SOURCE line says how many works use each. JSS issues 1–6 were moved onto RC in 2018 and carry the date of that move, not their original issue date, so JSS figures before 2019 are approximate; say so when a claim rests on them.
+- Editorials and journal site pages are left out of every count; they are not research expositions.
 - Every label is MODEL-CODED: Claude Sonnet 4.6 read each exposition's title, the first 800 characters of the abstract and the first 6,000 characters of the body (opening sections, not the full exposition, and no images or media) and assigned labels from fixed vocabularies (extraction schema v2.4). Author names were not sent. The coding has not yet been validated against expert coding. Labels drawn from the opening text may over-represent how authors frame and justify their work, relative to what the practice in later pages and media does.
 - ARTISTIC MEDIUM is the medium the text describes, not an inventory of the files in the exposition. Every exposition contains text; "text" as a medium means writing is part of the work.
 - IMPACT TYPES record only change the text EXPLICITLY claims; an empty value is common and correct. IMPACT EVIDENCE LEVEL is the strongest evidence that the claimed impact itself occurred (asserted / documented / externally validated). It is NOT a measure of how well the practice is documented.

@@ -68,6 +68,14 @@ jobs:
           fi
           python pipeline.py $ARGS
 
+      - name: Issue dates (journal issue + publication date for peer-reviewed works)
+        # Writes only rows whose custom_metadata.issue is new or changed.
+        working-directory: pipeline
+        env:
+          SUPABASE_URL:         ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: python issue_dates.py --apply
+
       - name: Label works missing classifier labels (SDG)
         # Only works without labels are sent (no --force); free external API.
         working-directory: pipeline
