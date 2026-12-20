@@ -94,6 +94,21 @@ journal, flags any at ≥40% (≤2014 JAR 63%, 2015–18 JSS 48%), warns when th
 headline baseline is one of them, and asks the model to read all periods before
 calling a change a trend.
 
+## 2026-12-20 (later) — Year = journal issue date; editorials out
+
+Answers 6 and 7 agreed on the findings, so the analytics tuning stopped and the
+data limits came next, starting with the year. RC's master list gives each
+work's `issue` and a `published` date; works in one issue share it (a few later
+re-publications aside), while `created` precedes it by 0–2 years.
+`pipeline/issue_dates.py` (workflow "Issue dates"; weekly step too) stores
+`custom_metadata.issue` with the issue date (the date most of its works share).
+Applied: 876 of 899 peer-reviewed works written (23 no longer in the master
+list keep `created`); 128 change period (mostly one period later); a second dry
+run finds 0 to write. The analytics now dates by issue, leaves out 29
+editorials and 3 JSS site pages, and flags JSS issues 1–6 (51 works), whose RC
+dates are their 2018 move onto RC — the user chose to keep those dates, flagged,
+rather than mark them undated. Original JSS 1–6 issue dates still unknown.
+
 ## 2026-12-18 — GDPR: draft checked against the system; code fixes
 
 **Input.** A Claude-drafted GDPR package (13 Dec, Icelandic + English, kept
