@@ -32,6 +32,16 @@ in the array columns (spelling variants mapped) and moves the rest to
 default; v1 codings untouched). `search` now ignores a filter whose stored value
 is not a list. Tested: 13/13 against a fake DB; Deno type check adds no errors.
 
+**Applied.** The first dry run showed impact, themes and reach already clean,
+and most strays in medium: real media missing from the list (film 54, music 46,
+music composition 20, dance 18). With the user's agreement, music, film and dance
+were added to the medium vocabulary, with a `synonyms` map for unambiguous
+variants (16 entries); ambiguous ones (composition, moving image, animation) stay
+aside. Applied: 469 rows written (medium 369, framing 95, approach 48); 47 values
+mapped via synonyms; 487 medium, 112 framing and 50 approach values moved to
+`off_vocab`. A repeat dry run finds 0 rows to change. The app's medium filter lists
+the three new values.
+
 ## 2026-12-18 — GDPR: draft checked against the system; code fixes
 
 **Input.** A Claude-drafted GDPR package (13 Dec, Icelandic + English, kept

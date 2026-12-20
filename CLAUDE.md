@@ -83,6 +83,12 @@ values defined in the schema (spelling variants mapped onto them,
 `custom_metadata.off_vocab[<field>]`, kept but never counted. Applies to every new
 extraction; `pipeline/clean_vocab.py` (workflow "Vocabulary clean-up", dry run by
 default) brings stored v2.4 codings into line. v1 codings are left untouched.
+Applied 2026-12-20: 469 of the 1,461 v2.4 rows changed. `artistic_medium` gained
+**music, film, dance** (frequent real media the coder kept returning) plus a
+`synonyms` map in the schema for unambiguous variants (music composition, opera,
+documentary film, choreography…); the prompt text is unchanged, so codings stay
+comparable. Still set aside: 487 medium values (205 distinct, e.g. field
+recording, collage, animation, voice, poetry), 112 framing, 50 approach values.
 
 Extraction window is title + author + abstract[:800] + body[:6000]
 (`EXTRACT_TEXT_MAX`) — abstract + opening sections, not full text.
