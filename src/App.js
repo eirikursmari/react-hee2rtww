@@ -454,7 +454,7 @@ const FILTER_OPTIONS = [
     values: [
       "performance", "sound", "video", "installation", "painting",
       "ceramics", "drawing", "photography", "text", "textile",
-      "sculpture", "digital", "architecture",
+      "sculpture", "digital", "architecture", "music", "film", "dance",
     ]},
   { label: "Methodological Framing", key: "methodological_framing",
     tip: "The theoretical or philosophical lens through which the research is framed.",

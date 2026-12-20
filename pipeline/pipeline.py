@@ -469,7 +469,7 @@ def _clean_array(val) -> list:
 
 # ── Controlled vocabularies ───────────────────────────────────────────────────
 # Each array column holds only the values defined in extraction_schema.json
-# (spelling variants mapped onto them). Anything else the model returns, which
+# (spelling variants, and the variants listed under "synonyms", mapped onto them). Anything else the model returns, which
 # some prompts invite ("Add others if clearly applicable"), is kept, not lost:
 # it goes to custom_metadata.off_vocab[<field>]. Fields without a value list
 # (geographic_context) are left as they are.
@@ -491,8 +491,16 @@ def core_vocab() -> dict:
     if _VOCAB_CACHE is None:
         local = Path(__file__).parent / "extraction_schema.json"
         dims = json.loads(local.read_text()).get("array_dimensions", [])
-        _VOCAB_CACHE = {d["key"]: {_canon(v): v for v in d["values"]}
-                        for d in dims if d.get("values")}
+        _VOCAB_CACHE = {}
+        for d in dims:
+            if not d.get("values"):
+                continue
+            m = {_canon(v): v for v in d["values"]}
+            # "synonyms": {variant: defined value} — variants mapped on purpose
+            for variant, target in (d.get("synonyms") or {}).items():
+                if target in d["values"]:
+                    m[_canon(variant)] = target
+            _VOCAB_CACHE[d["key"]] = m
     return _VOCAB_CACHE
 
 

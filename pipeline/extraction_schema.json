@@ -19,7 +19,7 @@
       "app_filter": true,
       "app_tip": "The primary material, form, or medium of the work.",
       "prompt": "Array. E.g.: performance, sound, video, installation, painting, ceramics, drawing, photography, text, textile, sculpture, digital, architecture. Add others if clearly applicable.",
-      "values": ["performance", "sound", "video", "installation", "painting", "ceramics", "drawing", "photography", "text", "textile", "sculpture", "digital", "architecture"]
+      "values": ["performance", "sound", "video", "installation", "painting", "ceramics", "drawing", "photography", "text", "textile", "sculpture", "digital", "architecture", "music", "film", "dance"]
     },
     {
       "key": "methodological_framing",

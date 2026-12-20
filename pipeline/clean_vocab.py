@@ -99,7 +99,7 @@ def main():
         f"older v1 codings left untouched: {len(rows) - len(v24)}",
         f"- Rows to change: {len(updates)}",
         "",
-        "| Field | Rows changed | Spelling fixes | Values moved to off_vocab | Distinct off-vocab values |",
+        "| Field | Rows changed | Mapped (spelling or synonym) | Values moved to off_vocab | Distinct off-vocab values |",
         "| --- | ---: | ---: | ---: | ---: |",
     ]
     for f in fields:
@@ -107,11 +107,11 @@ def main():
                      f"{sum(moved[f].values())} | {len(moved[f])} |")
     for f in fields:
         if respelled[f]:
-            lines += ["", f"**{f}: spelling fixes**", ""]
+            lines += ["", f"**{f}: mapped onto defined values**", ""]
             lines += [f"- {k}: {n}" for k, n in respelled[f].most_common(30)]
         if moved[f]:
-            lines += ["", f"**{f}: moved to off_vocab** (top 40 of {len(moved[f])})", ""]
-            lines += [f"- {k}: {n}" for k, n in moved[f].most_common(40)]
+            lines += ["", f"**{f}: moved to off_vocab** ({len(moved[f])} distinct)", ""]
+            lines += ["; ".join(f"{k} {n}" for k, n in moved[f].most_common())]
     report = "\n".join(lines)
     print(report)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
