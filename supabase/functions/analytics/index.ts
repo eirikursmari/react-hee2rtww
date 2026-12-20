@@ -226,7 +226,8 @@ For each label: its share of all works in each period, then the change to ${last
   mix = change from those journals' shares of output shifting;
   new journals = effect of journals with no works in the earlier period.
 The three parts sum to the total. Journals per period: ${[...bases, [last, later] as [string, any[]]].map(([p, rs]) => `${p} (n=${rs.length}): ${jn(rs)}`).join("; ")}.
-Labels on fewer than 10 works across these periods are left out.`;
+Labels on fewer than 10 works across these periods are left out.
+${baselineNote(bases, later)}`;
   const sections = MIX_FIELDS.map(([k, label]) => {
     const all = [...new Set([...bases.flatMap(([, b]) => b), ...later].flatMap((r) => vals(r[k])))].sort();
     const lines = all.map((v) => {
@@ -241,6 +242,78 @@ Labels on fewer than 10 works across these periods are left out.`;
     return lines.length ? `${label}:\n${lines.join("\n")}` : null;
   }).filter(Boolean);
   return `${head}\n\n${sections.join("\n\n")}`;
+}
+
+// Which earlier period to headline a change from: the first one in which
+// every journal that publishes in both earlier periods is present. An earlier
+// base that lacks some of them, or is dominated by one journal, is flagged.
+function baselineNote(bases: [string, any[]][], later: any[]): string {
+  if (!bases.length) return "";
+  const js = (rs: any[]) => new Set(rs.map((r) => journalOf(r) || "other"));
+  const laterJ = js(later);
+  const full = bases.find(([, b]) => {
+    const bj = js(b);
+    return bases.every(([, o]) => [...js(o)].every((j) => !laterJ.has(j) || bj.has(j)));
+  }) || bases[bases.length - 1];
+  const notes = bases.filter(([p]) => p !== full[0]).map(([p, b]) => {
+    const c: Record<string, number> = {};
+    for (const r of b) { const j = journalOf(r) || "other"; c[j] = (c[j] || 0) + 1; }
+    const [top, k] = Object.entries(c).sort((x, y) => y[1] - x[1])[0];
+    const missing = [...js(full[1])].filter((j) => !c[j] && laterJ.has(j));
+    return `${p} (n=${b.length}) is ${Math.round(100 * k / b.length)}% ${top}` +
+      (missing.length ? ` and has no ${missing.join(", ")} works, so ${missing.join(", ")} ${missing.length > 1 ? "count as new journals" : "counts as a new journal"} in changes from it` : "");
+  });
+  return `WHICH BASELINE TO HEADLINE: the change from ${full[0]}, the first period with all the long-running journals.` +
+    (notes.length ? ` Show the change from the other period(s) as well, with this caveat: ${notes.join("; ")}. Where the two baselines disagree in size or direction, say so.` : "");
+}
+
+// The practice-based × theoretical split (the four groups a practice-based /
+// practice-as-research question needs), and a few key label pairs, over time.
+function groupLine(rs: any[]): string {
+  const has = (r: any, l: string) => vals(r.research_approach).includes(l);
+  let a = 0, b = 0, c = 0, d = 0;
+  for (const r of rs) {
+    const pb = has(r, "practice-based"), th = has(r, "theoretical");
+    if (pb && th) b++; else if (pb) a++; else if (th) c++; else d++;
+  }
+  const f = (k: number) => `${k} (${(100 * k / rs.length).toFixed(1)}%)`;
+  return `practice-based only ${f(a)}, both ${f(b)}, theoretical only ${f(c)}, neither ${f(d)}`;
+}
+
+const KEY_PAIRS: [string, string, string, string][] = [
+  ["research_approach", "practice-based", "research_approach", "autoethnographic"],
+  ["research_approach", "practice-based", "research_approach", "performative"],
+  ["research_approach", "practice-based", "methodological_framing", "process-based"],
+  ["research_approach", "practice-based", "methodological_framing", "embodied"],
+  ["research_approach", "theoretical", "research_approach", "comparative"],
+  ["research_approach", "historical", "methodological_framing", "archival"],
+  ["research_approach", "collaborative", "methodological_framing", "relational"],
+  ["research_approach", "participatory", "methodological_framing", "relational"],
+  ["research_approach", "speculative", "research_approach", "practice-based"],
+  ["research_approach", "practice-based", "impact_types", "epistemic / methodological"],
+];
+
+function groupsOverTime(coded: any[], journals: string[], periods: string[]): string {
+  const inP = (rs: any[], p: string) => rs.filter((r) => { const y = extractYear(r.created_at || ""); return y && periodOf(y) === p; });
+  const byP = periods.map((p) => [p, inP(coded, p)] as [string, any[]]).filter(([, rs]) => rs.length);
+  const g1 = byP.map(([p, rs]) => `  ${p} (n=${rs.length}): ${groupLine(rs)}`).join("\n");
+  const g2 = journals.flatMap((j) => periods.map((p) => {
+    const rs = inP(coded.filter((r) => (journalOf(r) || "other") === j), p);
+    return rs.length ? `  ${j} ${p} (n=${rs.length}): ${groupLine(rs)}` : null;
+  }).filter(Boolean)).join("\n");
+  const pairs = KEY_PAIRS.map(([fa, la, fb, lb]) => `  ${la} + ${lb}: ` + byP.map(([p, rs]) => {
+    const both = rs.filter((r) => vals(r[fa]).includes(la) && vals(r[fb]).includes(lb)).length;
+    const base = rs.filter((r) => vals(r[fa]).includes(la)).length;
+    return `${p} ${both} of ${base} ${la}`;
+  }).join(", ")).join("\n");
+  return `PRACTICE-BASED × THEORETICAL GROUPS BY PERIOD (all journals; each work in exactly one group):
+${g1}
+
+PRACTICE-BASED × THEORETICAL GROUPS BY JOURNAL AND PERIOD:
+${g2}
+
+KEY LABEL PAIRS BY PERIOD (all journals; works carrying both, out of works carrying the first label):
+${pairs}`;
 }
 
 function buildCrossTabs(prRows: any[], withImpactByYear: boolean): string {
@@ -299,6 +372,7 @@ function buildCrossTabs(prRows: any[], withImpactByYear: boolean): string {
     ).join("\n\n");
 
   const mixSection = mixAdjusted(coded, usedPeriods);
+  const groupSection = groupsOverTime(coded, journals, usedPeriods);
 
   const pairs: [string, string][] = [
     ["research_approach", "research_approach"],
@@ -339,6 +413,8 @@ ${byPeriodSections}
 
 ${mixSection}
 
+${groupSection}
+
 ${byJournalSections}
 
 ${jpSections}
@@ -365,7 +441,8 @@ const METHODS_NOTE = `HOW THE DATA WERE MADE — read before interpreting; state
 RULES FOR CLAIMS
 - Ground every quantitative claim in a figure from the statistics, with its denominator.
 - Before you say a change happens "within journals" or "in the field" rather than through journal mix, cite the per-journal figures (BY JOURNAL AND PERIOD) that show it for each journal you mean; if only some journals show it, say which.
-- For how much of a change is journal mix, quote CHANGE OVER TIME, SPLIT INTO WITHIN-JOURNAL CHANGE AND JOURNAL MIX; do not estimate it.
+- For how much of a change is journal mix, quote CHANGE OVER TIME, SPLIT INTO WITHIN-JOURNAL CHANGE AND JOURNAL MIX; do not estimate it. Headline the baseline it names (WHICH BASELINE TO HEADLINE) and report the other with its caveat; do not pick whichever baseline gives the larger change.
+- For how combinations of labels (e.g. practice-based with or without theoretical) change over time or differ between journals, use the GROUPS and KEY LABEL PAIRS BY PERIOD tables; the other PAIRS tables are for the whole subset only.
 - Describe trends from the BY PERIOD tables. If you show single years, show every year in the range, not a selection, and mark years under 30 works where you use them.
 - Any composite index you construct is your own construction: say how it is built and show the underlying label figures.`;
 
@@ -628,7 +705,7 @@ Deno.serve(async (req) => {
 
 ${scopeParagraph}
 
-CROSS-TABULATIONS: the section of that name gives complete counts for the peer-reviewed subset: works by journal and year, every field by year, by period (all journals) and by journal, by journal and period, the change between periods split into within-journal change and journal mix, and label pairs (works carrying both labels). Use them for overlaps and trends instead of estimating from totals or bounds. Before reading a change over time as a change in the field, check WORKS BY JOURNAL AND YEAR and the BY JOURNAL AND PERIOD tables: it may be a change in which journals publish most. Treat years or groups with fewer than about 30 works as indicative only, and say so.
+CROSS-TABULATIONS: the section of that name gives complete counts for the peer-reviewed subset: works by journal and year, every field by year, by period (all journals) and by journal, by journal and period, the change between periods split into within-journal change and journal mix, the practice-based × theoretical groups and key label pairs by period (and the groups by journal and period), and label pairs (works carrying both labels). Use them for overlaps and trends instead of estimating from totals or bounds. Before reading a change over time as a change in the field, check WORKS BY JOURNAL AND YEAR and the BY JOURNAL AND PERIOD tables: it may be a change in which journals publish most. Treat years or groups with fewer than about 30 works as indicative only, and say so.
 
 ${METHODS_NOTE}
 

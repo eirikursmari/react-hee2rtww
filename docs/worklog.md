@@ -76,6 +76,14 @@ appendix counts: 2015–18 → 2023–26, practice-based +18.2 pts (within +7.0,
 +12.3, new −1.0), theoretical −15.5 (within −8.7), autoethnographic +19.2
 (within +18.7). Adds ~5k tokens (~31k in all).
 
+**Then: groups over time and a baseline rule.** Answer 5 used the period and mix
+tables correctly (every split figure checked), but headlined changes from ≤2014
+where they were largest (epistemic impact +18.0 from ≤2014, +4.6 from 2015–18),
+and noted it could not follow label combinations over time. Added: the
+practice-based × theoretical groups by period and by journal × period, ten key
+label pairs by period, and a computed note naming the baseline to headline
+(2015–18) with the caveat for the other (≤2014: 63% JAR, no VIS). ~33k tokens.
+
 ## 2026-12-18 — GDPR: draft checked against the system; code fixes
 
 **Input.** A Claude-drafted GDPR package (13 Dec, Icelandic + English, kept

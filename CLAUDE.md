@@ -178,7 +178,7 @@ one-off out-of-band deploy — no need to SSH into the server after a merge.
   what "year" is, the coder's reading window, impact = explicit claims only,
   evidence level ≠ documentation, off-vocab, SDG gaps, v1 vs v2.4) and rules for
   claims (cite per-journal figures before saying "within journals"; show the
-  parts of any index). Also (same day): every field **by period** for all journals pooled, and the change between periods **split exactly into within-journal change, journal mix and new journals** (from ≤2014 and from 2015–18 to 2023–26), so the model quotes the mix share instead of guessing it; ~31k tokens. Each answer returns its **provenance** (model, time,
+  parts of any index). Also (same day): every field **by period** for all journals pooled, and the change between periods **split exactly into within-journal change, journal mix and new journals** (from ≤2014 and from 2015–18 to 2023–26), so the model quotes the mix share instead of guessing it; then the **practice-based × theoretical groups** by period and by journal × period, **key label pairs by period**, and a **baseline rule** (headline the change from 2015–18, the first period with all long-running journals; ≤2014 is 63% JAR with no VIS); ~33k tokens. Each answer returns its **provenance** (model, time,
   instructions, statistics); the app's Download appends it as an appendix.
 - **Corpus Analytics subset scope** (2026-09-02): a **Whole corpus / Peer-reviewed
   journals** selector scopes every question, chart, and count to the chosen slice
