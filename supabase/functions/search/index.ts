@@ -138,7 +138,8 @@ Deno.serve(async (req) => {
           for (const [key, selected] of Object.entries(filters)) {
             if (!Array.isArray(selected) || selected.length === 0) continue;
             // Check standard columns and custom_metadata
-            const expoVals: string[] = m[key] ?? (m.custom_metadata as any)?.[key] ?? [];
+            const raw = m[key] ?? (m.custom_metadata as any)?.[key];
+            const expoVals: string[] = Array.isArray(raw) ? raw : [];
             if (!selected.some((v) => expoVals.includes(v))) {
               best.delete(expoId);
               break;

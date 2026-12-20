@@ -90,6 +90,172 @@ function fmt(data: [string, number][], n = 20): string {
   return data.slice(0, n).map(([k, v]) => `  ${k}: ${v}`).join("\n");
 }
 
+// ── Cross-tabulations (peer-reviewed subset) ────────────────────────────────
+// Complete counts, never top-N, so the model does not have to guess at
+// overlaps, trends inside a journal, or values that a cut-off hid.
+
+// One short name per peer-reviewed journal; order matters (the VIS and ARJAZZ
+// names also contain "journal for artistic research").
+const PR_JOURNALS: [string, string][] = [
+  ["ARJAZZ", "journal for artistic research in jazz"],
+  ["VIS", "nordic journal for artistic research"],
+  ["JAR", "journal for artistic research"],
+  ["JSS", "sonic studies"],
+  ["RUUKKU", "ruukku"],
+  ["HUB", "journal of research in art, design and society"],
+  ["ArteActa", "arteacta"],
+];
+
+function journalOf(row: any): string | null {
+  const v = row?.published_in;
+  const names = (Array.isArray(v) ? v : [v]).map((n: any) =>
+    String((n && typeof n === "object" ? n.name : n) || "").toLowerCase());
+  for (const [short, phrase] of PR_JOURNALS) {
+    if (names.some((n) => n.includes(phrase))) return short;
+  }
+  return null;
+}
+
+function vals(v: any): string[] {
+  if (Array.isArray(v)) return v.filter(Boolean).map(String);
+  return v ? [String(v)] : [];
+}
+
+// "a 12, b 9, …" — every value, zeros omitted.
+function countLine(rs: any[], key: string): string {
+  const c: Record<string, number> = {};
+  for (const r of rs) for (const x of new Set(vals(r[key]))) c[x] = (c[x] || 0) + 1;
+  const parts = Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`);
+  return parts.length ? parts.join(", ") : "—";
+}
+
+function periodOf(y: string): string {
+  const n = Number(y);
+  if (n <= 2014) return "≤2014";
+  if (n <= 2018) return "2015–18";
+  if (n <= 2022) return "2019–22";
+  return "2023–26";
+}
+
+const CROSS_FIELDS: [string, string][] = [
+  ["research_approach", "RESEARCH APPROACH"],
+  ["methodological_framing", "METHODOLOGICAL FRAMING"],
+  ["artistic_medium", "ARTISTIC MEDIUM"],
+  ["research_themes", "RESEARCH THEMES"],
+  ["relevance_reach", "RELEVANCE REACH"],
+  ["impact_types", "IMPACT TYPES"],
+  ["impact_evidence_level", "IMPACT EVIDENCE LEVEL"],
+  ["impact_scope_domain", "IMPACT SCOPE"],
+];
+
+// Label pairs between two fields: for each value of `a`, how many works also
+// carry each value of `b` (same field: unordered pairs).
+function pairLines(rs: any[], a: string, b: string): string {
+  const out: string[] = [];
+  const aVals = [...new Set(rs.flatMap((r) => vals(r[a])))].sort();
+  for (const x of aVals) {
+    const withX = rs.filter((r) => vals(r[a]).includes(x));
+    const c: Record<string, number> = {};
+    for (const r of withX) {
+      for (const y of new Set(vals(r[b]))) {
+        if (a === b && y <= x) continue;
+        c[y] = (c[y] || 0) + 1;
+      }
+    }
+    const parts = Object.entries(c).sort((p, q) => q[1] - p[1]).map(([k, n]) => `${k} ${n}`);
+    if (parts.length) out.push(`  ${x} (n=${withX.length}) + ${parts.join(", ")}`);
+  }
+  return out.join("\n") || "  —";
+}
+
+function buildCrossTabs(prRows: any[], withImpactByYear: boolean): string {
+  const coded = prRows.filter((r) => vals(r.research_approach).length > 0);
+  const n = coded.length;
+  const byYear: Record<string, any[]> = {};
+  const byJournal: Record<string, any[]> = {};
+  for (const r of coded) {
+    const y = extractYear(r.created_at || "");
+    if (y) (byYear[y] ||= []).push(r);
+    const j = journalOf(r) || "other";
+    (byJournal[j] ||= []).push(r);
+  }
+  const years = Object.keys(byYear).sort();
+  const journals = PR_JOURNALS.map(([j]) => j).filter((j) => byJournal[j]);
+  if (byJournal["other"]) journals.push("other");
+
+  const jy = journals.map((j) => {
+    const c: Record<string, number> = {};
+    for (const r of byJournal[j]) { const y = extractYear(r.created_at || ""); if (y) c[y] = (c[y] || 0) + 1; }
+    return `  ${j} (n=${byJournal[j].length}): ` +
+      Object.entries(c).sort().map(([y, k]) => `${y} ${k}`).join(", ");
+  }).join("\n");
+
+  const yearFields = CROSS_FIELDS.filter(([k]) =>
+    !["research_themes", "relevance_reach"].includes(k) &&
+    (withImpactByYear || !k.startsWith("impact_")));
+  const byYearSections = yearFields.map(([k, label]) =>
+    `${label} BY YEAR:\n` + years.map((y) => `  ${y} (n=${byYear[y].length}): ${countLine(byYear[y], k)}`).join("\n")
+  ).join("\n\n");
+
+  const byJournalSections = CROSS_FIELDS.map(([k, label]) =>
+    `${label} BY JOURNAL:\n` + journals.map((j) => `  ${j} (n=${byJournal[j].length}): ${countLine(byJournal[j], k)}`).join("\n")
+  ).join("\n\n");
+
+  // Journal × period × field: separates a change within journals from a
+  // change in which journals publish most.
+  const periods = ["≤2014", "2015–18", "2019–22", "2023–26"];
+  const jpSections = CROSS_FIELDS.filter(([k]) => !["impact_evidence_level", "impact_scope_domain"].includes(k))
+    .map(([k, label]) => `${label} BY JOURNAL AND PERIOD:\n` + journals.flatMap((j) => periods.map((p) => {
+      const rs = byJournal[j].filter((r) => { const y = extractYear(r.created_at || ""); return y && periodOf(y) === p; });
+      return rs.length ? `  ${j} ${p} (n=${rs.length}): ${countLine(rs, k)}` : null;
+    }).filter(Boolean)).join("\n")).join("\n\n");
+
+  const pairs: [string, string][] = [
+    ["research_approach", "research_approach"],
+    ["methodological_framing", "methodological_framing"],
+    ["research_approach", "methodological_framing"],
+    ["research_approach", "artistic_medium"],
+    ["methodological_framing", "artistic_medium"],
+    ["research_themes", "research_approach"],
+    ["research_themes", "methodological_framing"],
+    ["impact_types", "research_approach"],
+  ];
+  const pairSections = pairs.map(([a, b]) =>
+    `PAIRS ${a.toUpperCase()} × ${b.toUpperCase()} (works carrying both):\n${pairLines(coded, a, b)}`
+  ).join("\n\n");
+
+  // Values the coder returned outside the defined vocabularies; kept aside in
+  // custom_metadata.off_vocab, never counted in the tables above.
+  const offC: Record<string, Record<string, number>> = {};
+  for (const r of coded) {
+    for (const [f, vs] of Object.entries(r.custom_metadata?.off_vocab || {})) {
+      for (const v of vals(vs)) ((offC[f] ||= {})[v] = (offC[f][v] || 0) + 1);
+    }
+  }
+  const offLines = Object.entries(offC).map(([f, c]) => `  ${f}: ` +
+    Object.entries(c).sort((x, y) => y[1] - x[1]).slice(0, 15).map(([k, m]) => `${k} ${m}`).join(", ")).join("\n");
+
+  return `
+CROSS-TABULATIONS — PEER-REVIEWED SUBSET, ${n} works with extracted metadata (out of ${prRows.length}).
+Complete counts (no top-N cut-off); values with zero works are omitted. Labels are multi-label, so rows
+within a group can sum to more than its n. Journals: ${PR_JOURNALS.map(([s, p]) => `${s} = "${p}"`).join("; ")}.
+
+WORKS BY JOURNAL AND YEAR:
+${jy}
+
+${byYearSections}
+
+${byJournalSections}
+
+${jpSections}
+
+${pairSections}
+
+OFF-VOCABULARY VALUES (returned by the coder outside the defined lists; kept aside and NOT counted anywhere above; top 15 per field):
+${offLines || "  none"}
+`;
+}
+
 function buildStats(rows: any[], scope = "all"): string {
   // When scoped to a subset (currently the peer-reviewed journals) `rows` is
   // already that subset, so every distribution below is computed and denominated
@@ -124,7 +290,7 @@ function buildStats(rows: any[], scope = "all"): string {
   }
   const impactTrend = Object.entries(byYear).sort()
     .map(([y, rs]) => {
-      const top = dist(rs, "impact_types", true).slice(0, 5).map(([k, v]) => `${k}(${v})`).join(", ");
+      const top = dist(rs, "impact_types", true).map(([k, v]) => `${k}(${v})`).join(", ");
       return `  ${y}: ${top || "—"}`;
     }).join("\n");
 
@@ -139,7 +305,7 @@ function buildStats(rows: any[], scope = "all"): string {
   // SDG by year and by journal (same cross-tab shape as the impact/approach ones)
   const sdgTrend = Object.entries(byYear).sort()
     .map(([y, rs]) => {
-      const top = dist(rs, "_sdg", true).slice(0, 5).map(([k, v]) => `${k}(${v})`).join(", ");
+      const top = dist(rs, "_sdg", true).map(([k, v]) => `${k}(${v})`).join(", ");
       return `  ${y}: ${top || "—"}`;
     }).join("\n");
 
@@ -169,7 +335,7 @@ function buildStats(rows: any[], scope = "all"): string {
   // Research themes by year (the temporal view) — peer-reviewed only
   const themeTrend = Object.entries(prByYear).sort()
     .map(([y, rs]) => {
-      const top = dist(rs, "research_themes", true).slice(0, 6).map(([k, v]) => `${k}(${v})`).join(", ");
+      const top = dist(rs, "research_themes", true).map(([k, v]) => `${k}(${v})`).join(", ");
       return `  ${y} (n=${rs.length}): ${top || "—"}`;
     }).join("\n");
 
@@ -188,7 +354,7 @@ function buildStats(rows: any[], scope = "all"): string {
     .map(([k]) => k).filter(isPeerVenue);
   const themesByJournal = prJournals.map((j) => {
     const jRows = prRows.filter((r) => Array.isArray(r.published_in) && r.published_in.includes(j));
-    const top = dist(jRows, "research_themes", true).slice(0, 8).map(([k, v]) => `${k}(${v})`).join(", ");
+    const top = dist(jRows, "research_themes", true).map(([k, v]) => `${k}(${v})`).join(", ");
     return `  ${j} (n=${jRows.length}): ${top || "—"}`;
   }).join("\n");
 
@@ -198,14 +364,14 @@ RESEARCH THEMES (multi-label, counts exceed ${total}):\n${fmt(dist(prRows, "rese
 
 RELEVANCE REACH:\n${fmt(dist(prRows, "relevance_reach", true), 10)}
 
-RESEARCH THEMES BY YEAR (top 6 per year; denominators are EXPOSITIONS BY YEAR above):\n${themeTrend}
+RESEARCH THEMES BY YEAR (all themes; denominators are EXPOSITIONS BY YEAR above):\n${themeTrend}
 
 RELEVANCE REACH BY YEAR:\n${reachTrend}
 
-RESEARCH THEMES BY JOURNAL (top 8 per journal):\n${themesByJournal}
+RESEARCH THEMES BY JOURNAL (all themes):\n${themesByJournal}
 `
     : `
-PEER-REVIEWED SUBSET: ${prTotal} expositions across the 6 peer-reviewed journals; ${prThemed} carry research_themes. research_themes and relevance_reach were extracted ONLY for this subset — every theme/reach figure below is out of these ${prTotal}, not the ${total}-exposition corpus.
+PEER-REVIEWED SUBSET: ${prTotal} expositions across the 7 peer-reviewed journals; ${prThemed} carry research_themes. research_themes and relevance_reach were extracted ONLY for this subset — every theme/reach figure below is out of these ${prTotal}, not the ${total}-exposition corpus.
 
 RESEARCH THEMES (peer-reviewed only; multi-label, counts exceed ${prTotal}):\n${fmt(dist(prRows, "research_themes", true), 20)}
 
@@ -213,18 +379,18 @@ RELEVANCE REACH (peer-reviewed only):\n${fmt(dist(prRows, "relevance_reach", tru
 
 PEER-REVIEWED EXPOSITIONS BY YEAR (denominator for the theme/reach trends below):\n${prYearStr}
 
-RESEARCH THEMES BY YEAR (peer-reviewed only, top 6 per year):\n${themeTrend}
+RESEARCH THEMES BY YEAR (peer-reviewed only, all themes):\n${themeTrend}
 
 RELEVANCE REACH BY YEAR (peer-reviewed only):\n${reachTrend}
 
-RESEARCH THEMES BY JOURNAL (peer-reviewed journals, top 8 per journal):\n${themesByJournal}
+RESEARCH THEMES BY JOURNAL (peer-reviewed journals, all themes):\n${themesByJournal}
 `;
 
   const langSection = dist(rows, "language").length > 0
     ? `\nLANGUAGE:\n${fmt(dist(rows, "language"), 20)}\n` : "";
 
   const header = scopedToPR
-    ? `SCOPE: PEER-REVIEWED JOURNAL SUBSET ONLY — ${total} expositions across the 6 peer-reviewed journals (Journal for Artistic Research, RUUKKU, VIS, Journal of Sonic Studies, HUB, ArteActa). EVERY figure below is out of these ${total} (${extracted} carry extracted metadata). This is a subset of the full Research Catalogue; do not reference the wider corpus unless the question asks.`
+    ? `SCOPE: PEER-REVIEWED JOURNAL SUBSET ONLY — ${total} expositions across the 7 peer-reviewed journals (Journal for Artistic Research, RUUKKU, VIS, Journal of Sonic Studies, HUB, ArteActa, ARJAZZ – Journal for Artistic Research in Jazz). EVERY figure below is out of these ${total} (${extracted} carry extracted metadata). This is a subset of the full Research Catalogue; do not reference the wider corpus unless the question asks.`
     : `CORPUS: ${total} expositions (${extracted} with extracted metadata, ${unavailable} no longer available on RC so unextractable, ${pending} pending extraction)`;
   const yearHeading = scopedToPR ? "EXPOSITIONS BY YEAR (peer-reviewed subset)" : "EXPOSITIONS BY YEAR (whole corpus)";
 
@@ -244,13 +410,14 @@ SDG LABELS — Aurora classifier (${sdgTagged} of ${total} expositions carry ≥
 ${themesSection}${langSection}
 ${yearHeading}:\n${yearStr}
 
-IMPACT TYPES BY YEAR (top 5 per year):\n${impactTrend}
+IMPACT TYPES BY YEAR (all types):\n${impactTrend}
 
-SDG BY YEAR (top 5 per year):\n${sdgTrend}
+SDG BY YEAR (all goals):\n${sdgTrend}
 
 RESEARCH APPROACH BY JOURNAL (top 8 journals):\n${approachByJournal}
 
-SDG BY JOURNAL (top 5 per top journal):\n${sdgByJournal}`;
+SDG BY JOURNAL (top 5 per top journal):\n${sdgByJournal}
+${buildCrossTabs(prRows, !scopedToPR)}`;
 }
 
 Deno.serve(async (req) => {
@@ -341,12 +508,14 @@ Deno.serve(async (req) => {
       / (scopedTotal || 1) * 100);
 
     const scopeParagraph = scope === "peer_reviewed"
-      ? `SCOPE — the entire analysis is restricted to the peer-reviewed journal subset (${scopedTotal} expositions across 6 journals). Every dimension — publication venue, research approach, medium, methodological framing, impact types, SDG labels, research themes, relevance reach, and all by-year and by-journal trends — is computed over these ${scopedTotal} expositions, so there is a SINGLE denominator: give every percentage out of ${scopedTotal}, or out of the relevant per-year total in "EXPOSITIONS BY YEAR". Do not compare against or reference the wider ~6,700-exposition corpus unless the user explicitly asks.`
+      ? `SCOPE — the entire analysis is restricted to the peer-reviewed journal subset (${scopedTotal} expositions across 7 journals). Every dimension — publication venue, research approach, medium, methodological framing, impact types, SDG labels, research themes, relevance reach, and all by-year and by-journal trends — is computed over these ${scopedTotal} expositions, so there is a SINGLE denominator: give every percentage out of ${scopedTotal}, or out of the relevant per-year total in "EXPOSITIONS BY YEAR". Do not compare against or reference the wider ~6,700-exposition corpus unless the user explicitly asks.`
       : `SCOPE — two denominators, do not conflate them. Corpus-wide dimensions (published-in, research approach, medium, methodological framing, impact types, SDG labels, and the "EXPOSITIONS BY YEAR"/"IMPACT TYPES BY YEAR"/"SDG BY YEAR" trends) cover the whole corpus. research_themes and relevance_reach — including "RESEARCH THEMES BY YEAR", "RELEVANCE REACH BY YEAR", and "RESEARCH THEMES BY JOURNAL" — exist ONLY for the peer-reviewed subset, so compute their percentages against "PEER-REVIEWED EXPOSITIONS BY YEAR" (or the peer-reviewed total), never against the whole-corpus year totals. A theme-by-year breakdown IS available; use it directly rather than saying temporal theme data is missing.`;
 
     const system = `You are a research analyst specialising in artistic research. You have aggregated statistics from the Research Catalogue (researchcatalogue.net), a platform hosting artistic research expositions. Use the statistics to answer the user's question analytically. Be specific — cite counts and percentages. Identify trends and patterns. Format your answer clearly using markdown headings and lists. Where data is incomplete (e.g. only ${metaPct}% of the expositions in scope have extracted metadata), note the limitation.
 
 ${scopeParagraph}
+
+CROSS-TABULATIONS: the section of that name gives complete counts for the peer-reviewed subset: works by journal and year, every field by year and by journal, by journal and period, and label pairs (works carrying both labels). Use them for overlaps and trends instead of estimating from totals or bounds. Before reading a change over time as a change in the field, check WORKS BY JOURNAL AND YEAR and the BY JOURNAL AND PERIOD tables: it may be a change in which journals publish most. Treat years or groups with fewer than about 30 works as indicative only, and say so.
 
 This is a conversation — build on your previous answers when relevant.`;
 

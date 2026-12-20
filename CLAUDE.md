@@ -77,6 +77,13 @@ named). The image prompts in `rc_multimodal.py` carry the matching `PEOPLE_RULE`
   body/embodiment, ecology, memory & archive), `relevance_reach` (mono- /
   cross- / transdisciplinary), and the `debates_addressed` text.
 
+**Controlled vocabularies (since 2026-12-20):** array columns hold only the
+values defined in the schema (spelling variants mapped onto them,
+`pipeline.vocab_split`); anything else the coder returns goes to
+`custom_metadata.off_vocab[<field>]`, kept but never counted. Applies to every new
+extraction; `pipeline/clean_vocab.py` (workflow "Vocabulary clean-up", dry run by
+default) brings stored v2.4 codings into line. v1 codings are left untouched.
+
 Extraction window is title + author + abstract[:800] + body[:6000]
 (`EXTRACT_TEXT_MAX`) — abstract + opening sections, not full text.
 
@@ -155,6 +162,12 @@ one-off out-of-band deploy — no need to SSH into the server after a merge.
   `research_themes`, 887 `relevance_reach` (one journal home-page legitimately
   empty). `analytics` + `search` edge functions redeployed; frontend on `main`
   (auto-deploys to Pages). See `docs/worklog.md` for the day-by-day.
+- **Corpus Analytics cross-tabulations** (2026-12-20): the stats sent to the
+  model now include complete (not top-N) counts for the peer-reviewed subset:
+  works by journal × year, every field by year, by journal and by journal ×
+  period, label pairs, and the off-vocabulary values. About 25k tokens of input
+  instead of ~4k. Prompted by two Opus tests (singular vs. processual work;
+  practice-based vs. practice-as-research) that had to guess at overlaps.
 - **Corpus Analytics subset scope** (2026-09-02): a **Whole corpus / Peer-reviewed
   journals** selector scopes every question, chart, and count to the chosen slice
   with a single denominator. Frontend `scopedRows` + scope-aware `buildStats(rows,

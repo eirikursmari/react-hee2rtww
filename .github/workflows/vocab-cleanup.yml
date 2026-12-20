@@ -1,0 +1,39 @@
+name: Vocabulary clean-up
+
+# One-off / occasional: maps stored codings onto the controlled vocabularies
+# and moves other values to custom_metadata.off_vocab (see pipeline/clean_vocab.py).
+# Run first with apply=false and read the report in the run summary.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Write the changes (false = dry run, report only)"
+        required: false
+        default: "false"
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r pipeline/requirements.txt
+
+      - name: Clean up vocabulary
+        working-directory: pipeline
+        env:
+          SUPABASE_URL:         ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          if [ "${{ github.event.inputs.apply }}" = "true" ]; then
+            python clean_vocab.py --apply
+          else
+            python clean_vocab.py
+          fi

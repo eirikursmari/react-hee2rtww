@@ -33,6 +33,7 @@ Environment variables (see .env.example)
 """
 
 import os
+import re
 import sys
 import time
 import json
@@ -466,6 +467,57 @@ def _clean_array(val) -> list:
     return []
 
 
+# ── Controlled vocabularies ───────────────────────────────────────────────────
+# Each array column holds only the values defined in extraction_schema.json
+# (spelling variants mapped onto them). Anything else the model returns, which
+# some prompts invite ("Add others if clearly applicable"), is kept, not lost:
+# it goes to custom_metadata.off_vocab[<field>]. Fields without a value list
+# (geographic_context) are left as they are.
+
+_VOCAB_CACHE: Optional[dict] = None
+
+
+def _canon(v) -> str:
+    s = str(v).lower().strip()
+    s = re.sub(r"\s+and\s+", " & ", s)
+    s = re.sub(r"[\s\-_]+", " ", s)
+    s = re.sub(r"\s*/\s*", " / ", s)
+    return s.strip(" .;:")
+
+
+def core_vocab() -> dict:
+    """{field: {canonical spelling: defined value}} from the local schema."""
+    global _VOCAB_CACHE
+    if _VOCAB_CACHE is None:
+        local = Path(__file__).parent / "extraction_schema.json"
+        dims = json.loads(local.read_text()).get("array_dimensions", [])
+        _VOCAB_CACHE = {d["key"]: {_canon(v): v for v in d["values"]}
+                        for d in dims if d.get("values")}
+    return _VOCAB_CACHE
+
+
+def vocab_split(arrays: dict) -> tuple:
+    """Split {field: [values]} into (defined values, off-vocabulary values)."""
+    voc = core_vocab()
+    clean, off = {}, {}
+    for k, vs in arrays.items():
+        if k not in voc:
+            clean[k] = vs
+            continue
+        keep, extra = [], []
+        for v in vs:
+            hit = voc[k].get(_canon(v))
+            if hit:
+                if hit not in keep:
+                    keep.append(hit)
+            elif v not in extra:
+                extra.append(v)
+        clean[k] = keep
+        if extra:
+            off[k] = extra
+    return clean, off
+
+
 def _clean_str(val) -> Optional[str]:
     if isinstance(val, str) and val.strip():
         return val.strip()
@@ -522,27 +574,26 @@ def upsert_exposition(sb: Client, expo: dict, metadata: Optional[dict] = None,
     row["language"] = detect_language(lang_text)
 
     if metadata:
-        for k in STANDARD_ARRAY_KEYS:
-            row[k] = _clean_array(metadata.get(k))
+        arrays, off_vocab = vocab_split({k: _clean_array(metadata.get(k)) for k in STANDARD_ARRAY_KEYS})
+        row.update(arrays)
         for k in STANDARD_TEXT_KEYS:
             row[k] = _clean_str(metadata.get(k))
         for k in STANDARD_NESTED_KEYS:
             row[k] = _clean_impact_block(metadata.get(k))
         row["extracted_at"] = datetime.now(timezone.utc).isoformat()
 
-        # Custom dimensions → custom_metadata JSONB
+        # Custom dimensions + off-vocabulary values → custom_metadata JSONB
+        custom = {"off_vocab": off_vocab}
         if schema:
-            custom = {}
             for dim in schema.get("custom_dimensions", []):
                 key = dim["key"]
                 val = metadata.get(key)
                 if val is None:
                     continue
                 custom[key] = _clean_array(val) if dim.get("type") == "array" else _clean_str(val)
-            if custom:
-                merged = _merged_custom_metadata(sb, expo["id"], custom)
-                if merged is not None:
-                    row["custom_metadata"] = merged
+        merged = _merged_custom_metadata(sb, expo["id"], custom)
+        if merged is not None:
+            row["custom_metadata"] = merged
 
     sb.table("expositions").upsert(row).execute()
 
@@ -704,26 +755,27 @@ def extract_only_exposition(sb: Client, expo: dict, anthropic_client,
         "published_in": _parse_published_in(expo.get("published_in")),
         "language":     detect_language(expo.get("abstract") or expo.get("description") or expo.get("title") or ""),
     }
-    for k in STANDARD_ARRAY_KEYS:
-        update[k] = _clean_array(metadata.get(k))
+    arrays, off_vocab = vocab_split({k: _clean_array(metadata.get(k)) for k in STANDARD_ARRAY_KEYS})
+    update.update(arrays)
     for k in STANDARD_TEXT_KEYS:
         update[k] = _clean_str(metadata.get(k))
     for k in STANDARD_NESTED_KEYS:
         update[k] = _clean_impact_block(metadata.get(k))
+    if off_vocab:
+        log.info("  Off-vocabulary values kept aside: %s", off_vocab)
 
-    # Custom dimensions → custom_metadata JSONB
+    # Custom dimensions + off-vocabulary values → custom_metadata JSONB
+    custom = {"off_vocab": off_vocab}
     if schema:
-        custom = {}
         for dim in schema.get("custom_dimensions", []):
             key = dim["key"]
             val = metadata.get(key)
             if val is None:
                 continue
             custom[key] = _clean_array(val) if dim.get("type") == "array" else _clean_str(val)
-        if custom:
-            merged = _merged_custom_metadata(sb, expo_id, custom)
-            if merged is not None:
-                update["custom_metadata"] = merged
+    merged = _merged_custom_metadata(sb, expo_id, custom)
+    if merged is not None:
+        update["custom_metadata"] = merged
 
     sb.table("expositions").update(update).eq("id", expo_id).execute()
     time.sleep(CLAUDE_DELAY)

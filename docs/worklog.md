@@ -3,6 +3,35 @@
 Dated narrative of what changed and why. `CLAUDE.md` holds the distilled current
 state; this file holds the story. Newest entries at the top.
 
+## 2026-12-20 — Corpus Analytics: complete cross-tabs; controlled vocabularies
+
+Two analyses run in the app with Opus (singular vs. processual work;
+practice-based research vs. practice-as-research) were reviewed against the
+system. Most of their weak points came from the inputs: the analytics function
+sent per-field totals and top-5/top-6 lists only, so overlaps were bracketed,
+trends inside journals could not be separated from changes in journal mix, and
+a theme "dropping out of the top six" was a cut-off. Both also reported values
+outside the defined vocabularies (`poetry`, `hermeneutic`, framing terms used as
+approaches). The prompts for approach and medium invite extras ("Add others if
+clearly applicable"); framing says "E.g.".
+
+**Step 1, analytics:** a CROSS-TABULATIONS section for the peer-reviewed subset:
+works by journal × year; every field by year, by journal and by journal ×
+period (≤2014, 2015–18, 2019–22, 2023–26); label pairs (approach × approach,
+framing × framing, approach × framing, approach × medium, framing × medium,
+themes × approach, themes × framing, impact × approach); off-vocabulary values.
+Existing trends are now complete instead of top-N. "6 journals" corrected to 7
+(ARJAZZ). The system prompt tells the model to check journal mix before reading
+a trend as a change in the field, and to flag groups under ~30 works. Measured on
+synthetic data: ~26k tokens of input instead of ~4k, sent once per conversation.
+
+**Step 2, vocabularies:** `vocab_split` in the pipeline keeps only defined values
+in the array columns (spelling variants mapped) and moves the rest to
+`custom_metadata.off_vocab`, on every new extraction. `clean_vocab.py` + the
+"Vocabulary clean-up" workflow do the same for stored v2.4 codings (dry run by
+default; v1 codings untouched). `search` now ignores a filter whose stored value
+is not a list. Tested: 13/13 against a fake DB; Deno type check adds no errors.
+
 ## 2026-12-18 — GDPR: draft checked against the system; code fixes
 
 **Input.** A Claude-drafted GDPR package (13 Dec, Icelandic + English, kept
