@@ -238,7 +238,8 @@ one-off out-of-band deploy — no need to SSH into the server after a merge.
   Iceland DPO. `docs/gdpr-review.md` checks its claims against the system. Code
   fixes have landed; still open: the draft's wording (affiliation, "not
   republished", processors incl. **Supabase** and GitHub Actions, Elja instead of
-  "own equipment", app users), the DPAs and Supabase region, the retention
+  "own equipment", app users), the DPAs (Supabase is in the EU: Ireland,
+  confirmed 2026-12-20), the retention
   period, the DPO review, and a privacy panel in the app.
 - **Withdrawn works**: a 404 from RC now **purges** the work's chunks, media,
   author/title/abstract and free-text fields, keeping the id, flag and
