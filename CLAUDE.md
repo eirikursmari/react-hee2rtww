@@ -240,9 +240,13 @@ one-off out-of-band deploy — no need to SSH into the server after a merge.
   analysis of the peer-reviewed set, plus a **validation study** (expert vs LLM
   coding on a sample, Cohen's κ). The validation study is no longer just
   "deferred" — it's the grant's centrepiece.
-- **Analytics timeout**: Supabase's hard 150 s gateway limit can cut off long
-  Opus answers; the frontend now explains it (2026-10-03). Still open: lowering
-  `MAX_CONTINUATIONS`/`MAX_TOKENS` in `analytics/index.ts`.
+- **Analytics timeout**: Supabase's gateway answers 504 when a response has not
+  started in time; after the 2026-12-20 cross-tabs (~25k tokens of input) Opus
+  hit it on the first question. Since then the answer **streams** (app sends
+  `stream: true`; NDJSON lines `{t}`/`{p}` keep-alive/`{done}`/`{error}`), and the
+  app shows it as it is written. If a hard wall-clock cap still cuts a long
+  answer, the app keeps the partial text with a note. Not yet verified live; the
+  exact Supabase limits for this project's plan are unchecked.
 - **Collaboration**: Anda Baklāne (National Library of Latvia, DHNB) visits
   Iceland for a week in November — overlap is computational corpus analysis +
   GLAM Labs / Collections-as-Data framing.

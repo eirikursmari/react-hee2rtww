@@ -798,6 +798,7 @@ export default function App() {
   const [analyticsConversation, setAnalyticsConversation] = useState([]);
   const [analyticsLoading,      setAnalyticsLoading]      = useState(false);
   const [analyticsError,        setAnalyticsError]        = useState("");
+  const [analyticsPartial,      setAnalyticsPartial]      = useState("");
   const [analyticsScope,        setAnalyticsScope]        = useState(() => localStorage.getItem("rc_analytics_scope") || "all");
 
   // ── SDG / Corpus Explorer ──
@@ -1120,33 +1121,60 @@ export default function App() {
     const currentQ = analyticsQ;
     setAnalyticsQ("");
     try {
+      // The answer streams back as NDJSON lines ({t} text, {p} keep-alive,
+      // {done}, {error}) so the gateway's response timeout never fires while
+      // Opus is still writing, and the text shows up as it is written.
+      setAnalyticsPartial("");
       const res = await fetch(siblingFnUrl(semanticUrl, "analytics"), {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-app-key": appKey },
-        body: JSON.stringify({ question: currentQ, model: modelId, history: analyticsConversation, scope: analyticsScope }),
+        body: JSON.stringify({ question: currentQ, model: modelId, history: analyticsConversation, scope: analyticsScope, stream: true }),
       });
-      let data = {};
-      try { data = await res.json(); } catch { /* non-JSON body, e.g. a raw gateway error page */ }
-      if (!res.ok) {
-        // Supabase's edge gateway enforces a ~150s response limit; a long
-        // multi-continuation answer (esp. with Opus) can exceed it and gets
-        // killed before our own function can return its usual {error} JSON —
-        // the gateway's own timeout response has neither that shape nor a
-        // statusText (HTTP/2 responses never carry one), so without this the
-        // user sees a blank "Analytics error:" with no indication why.
+      if (!res.ok || !res.body) {
+        let data = {};
+        try { data = await res.json(); } catch { /* non-JSON body, e.g. a raw gateway error page */ }
+        // The gateway's own timeout response has neither our {error} shape nor
+        // a statusText (HTTP/2 responses never carry one).
         const isTimeout = [504, 522, 524].includes(res.status);
         const detail = data.error || res.statusText || `HTTP ${res.status}`;
         throw new Error(isTimeout
-          ? `Request timed out (${detail}) — the answer was likely taking too long to generate (common with Opus on long conversations). Try Sonnet or Haiku, or ask a narrower question.`
+          ? `Request timed out (${detail}) before the answer started. Try again, or try Sonnet.`
           : detail);
       }
-      setAnalyticsConversation(prev => [...prev, { q: currentQ, a: data.answer }]);
-      if (data.total) setCorpusTotal(data.total);
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "", answer = "", done = null, streamErr = "";
+      try {
+        while (true) {
+          const { value, done: end } = await reader.read();
+          if (end) break;
+          buf += dec.decode(value, { stream: true });
+          let nl;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!line) continue;
+            let ev;
+            try { ev = JSON.parse(line); } catch { continue; }
+            if (typeof ev.t === "string") { answer += ev.t; setAnalyticsPartial(answer); }
+            else if (ev.done) done = ev;
+            else if (ev.error) streamErr = ev.error;
+          }
+        }
+      } catch { /* connection dropped mid-answer: keep what arrived */ }
+      if (!answer) throw new Error(streamErr || "The connection closed before any answer arrived. Try again.");
+      let note = "";
+      if (streamErr) note = `\n\n---\n*The answer stopped early: ${streamErr}*`;
+      else if (!done) note = "\n\n---\n*The answer was cut off by the server's time limit. Ask a narrower question, or ask it to continue.*";
+      else if (done.truncated) note = "\n\n---\n*The answer reached the length limit and may be incomplete.*";
+      setAnalyticsConversation(prev => [...prev, { q: currentQ, a: answer + note }]);
+      if (done?.total) setCorpusTotal(done.total);
     } catch (err) {
       setAnalyticsError("Analytics error: " + err.message);
       setAnalyticsQ(currentQ);
     } finally {
       setAnalyticsLoading(false);
+      setAnalyticsPartial("");
     }
   }
 
@@ -2224,7 +2252,9 @@ export default function App() {
                       </div>
                       <div className="expo-exchange-a">
                         <span className="exchange-label exchange-label-a">A</span>
-                        <p className="answer-loading" style={{ margin: 0 }}>Fetching corpus statistics and generating analysis…</p>
+                        {analyticsPartial
+                          ? <div className="exchange-text"><ReactMarkdown>{analyticsPartial}</ReactMarkdown></div>
+                          : <p className="answer-loading" style={{ margin: 0 }}>Fetching corpus statistics and generating analysis…</p>}
                       </div>
                     </div>
                   )}

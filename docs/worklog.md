@@ -42,6 +42,16 @@ mapped via synonyms; 487 medium, 112 framing and 50 approach values moved to
 `off_vocab`. A repeat dry run finds 0 rows to change. The app's medium filter lists
 the three new values.
 
+**Then: analytics timed out (504) with Opus** on the first question after the
+cross-tabs went live. The answer now streams: the function forwards Claude's
+text as NDJSON lines (keep-alive every 10 s of silence, continuations included),
+and the app renders it as it arrives and keeps a partial answer if the
+connection is cut. The non-streaming JSON mode stays for old cached copies of
+the app. Tested locally with Supabase and Anthropic faked (7/7); production
+build passes. Supabase's limits page could not be fetched from the session, so
+whether a hard wall-clock cap (rather than the response-start timeout) applies
+is still to be seen in use.
+
 ## 2026-12-18 — GDPR: draft checked against the system; code fixes
 
 **Input.** A Claude-drafted GDPR package (13 Dec, Icelandic + English, kept

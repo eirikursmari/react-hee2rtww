@@ -543,6 +543,91 @@ This is a conversation — build on your previous answers when relevant.`;
       return res.json();
     };
 
+    // Streaming mode (the app sends stream: true). The gateway answers 504 when
+    // no response has started within its time limit, and a long Opus answer
+    // over the large statistics block can take longer than that to finish. So
+    // the answer is sent as it is written, as NDJSON lines:
+    //   {"p":1}            keep-alive, sent when nothing else went out for 10 s
+    //   {"t":"..."}        a piece of the answer
+    //   {"done":true,...}  the end (total, scopedTotal, scope, truncated)
+    //   {"error":"..."}    a failure after the stream started
+    // If the platform still cuts the connection, the app keeps what arrived.
+    if (body?.stream === true) {
+      const enc = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          let last = Date.now();
+          const send = (obj: unknown) => {
+            controller.enqueue(enc.encode(JSON.stringify(obj) + "\n"));
+            last = Date.now();
+          };
+          const ping = setInterval(() => { if (Date.now() - last > 10000) send({ p: 1 }); }, 2000);
+          send({ p: 1 });
+          try {
+            let convo = messages.slice();
+            let stop = "max_tokens";
+            for (let i = 0; stop === "max_tokens" && i <= MAX_CONTINUATIONS; i++) {
+              const res = await fetch("https://api.anthropic.com/v1/messages", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "x-api-key": anthropicKey,
+                  "anthropic-version": "2023-06-01",
+                },
+                body: JSON.stringify({ model, max_tokens: MAX_TOKENS, system, messages: convo, stream: true }),
+              });
+              if (!res.ok || !res.body) {
+                const e = await res.json().catch(() => ({}));
+                throw new Error("Claude " + res.status + ": " + (e.error?.message ?? res.statusText));
+              }
+              const reader = res.body.getReader();
+              const dec = new TextDecoder();
+              let buf = "", text = "";
+              stop = "";
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buf += dec.decode(value, { stream: true });
+                let nl;
+                while ((nl = buf.indexOf("\n")) >= 0) {
+                  const line = buf.slice(0, nl).trim();
+                  buf = buf.slice(nl + 1);
+                  if (!line.startsWith("data:")) continue;
+                  let ev: any;
+                  try { ev = JSON.parse(line.slice(5)); } catch { continue; }
+                  if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") {
+                    text += ev.delta.text;
+                    send({ t: ev.delta.text });
+                  } else if (ev.type === "message_delta" && ev.delta?.stop_reason) {
+                    stop = ev.delta.stop_reason;
+                  } else if (ev.type === "error") {
+                    throw new Error("Claude: " + (ev.error?.message ?? "stream error"));
+                  }
+                }
+              }
+              if (stop === "max_tokens") {
+                convo = [
+                  ...convo,
+                  { role: "assistant", content: text },
+                  { role: "user", content: "Continue exactly where you left off. Do not repeat anything you have already written, and do not add any preamble." },
+                ];
+              }
+            }
+            send({ done: true, total: rows.length, scopedTotal, scope, truncated: stop === "max_tokens" });
+          } catch (err: any) {
+            console.error(err);
+            send({ error: err.message ?? "Internal error" });
+          } finally {
+            clearInterval(ping);
+            controller.close();
+          }
+        },
+      });
+      return new Response(stream, {
+        headers: { ...CORS, "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-cache" },
+      });
+    }
+
     // Generate, and while the model stopped only because it ran out of output
     // budget, feed its partial back and ask it to continue seamlessly. Text is
     // concatenated with no separator so a mid-sentence/mid-word break rejoins
