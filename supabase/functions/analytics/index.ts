@@ -168,6 +168,81 @@ function pairLines(rs: any[], a: string, b: string): string {
   return out.join("\n") || "  —";
 }
 
+// How much of a change between two periods happens inside journals and how
+// much comes from which journals publish most. Exact split of the change in a
+// label's share (p2 − p1), in percentage points:
+//   within  = Σ_j w1_j·(r2_j − r1_j)   journals of the base period, base-period weights
+//   mix     = shifts in weight among those journals in the later period
+//   new     = journals that publish only in the later period
+// r_j is the label's share in journal j, w1_j the journal's share of the base period.
+function decompose(base: any[], later: any[], key: string, label: string) {
+  const has = (r: any) => vals(r[key]).includes(label);
+  const group = (rs: any[]) => {
+    const g: Record<string, any[]> = {};
+    for (const r of rs) (g[journalOf(r) || "other"] ||= []).push(r);
+    return g;
+  };
+  const g1 = group(base), g2 = group(later);
+  const share = (rs: any[]) => rs.filter(has).length / rs.length;
+  const p1 = share(base), p2 = share(later);
+  let atBaseMix = 0;
+  for (const [j, rs] of Object.entries(g1)) {
+    const r2 = g2[j] ? share(g2[j]) : share(rs); // journal gone: count as unchanged
+    atBaseMix += (rs.length / base.length) * r2;
+  }
+  const old = later.filter((r) => g1[journalOf(r) || "other"]);
+  const atLaterMix = old.length ? share(old) : atBaseMix;
+  return {
+    p1, p2,
+    within: atBaseMix - p1,
+    mix: atLaterMix - atBaseMix,
+    fresh: p2 - atLaterMix,
+  };
+}
+
+const MIX_FIELDS: [string, string][] = [
+  ["research_approach", "RESEARCH APPROACH"],
+  ["methodological_framing", "METHODOLOGICAL FRAMING"],
+  ["artistic_medium", "ARTISTIC MEDIUM"],
+  ["research_themes", "RESEARCH THEMES"],
+  ["relevance_reach", "RELEVANCE REACH"],
+  ["impact_types", "IMPACT TYPES"],
+];
+
+function mixAdjusted(coded: any[], periods: string[]): string {
+  if (periods.length < 2) return "";
+  const rowsIn = (p: string) => coded.filter((r) => {
+    const y = extractYear(r.created_at || ""); return y && periodOf(y) === p;
+  });
+  const last = periods[periods.length - 1];
+  const later = rowsIn(last);
+  const bases = periods.slice(0, -1).slice(0, 2).map((p) => [p, rowsIn(p)] as [string, any[]]);
+  const pct = (x: number) => `${(100 * x).toFixed(1)}%`;
+  const pp = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(100 * x).toFixed(1)}`;
+  const jn = (rs: any[]) => [...new Set(rs.map((r) => journalOf(r) || "other"))].join(", ");
+  const head = `CHANGE OVER TIME, SPLIT INTO WITHIN-JOURNAL CHANGE AND JOURNAL MIX (percentage points; computed, not estimated).
+For each label: its share of all works in each period, then the change to ${last} split exactly into
+  within = change inside the journals of the earlier period, holding their earlier mix fixed;
+  mix = change from those journals' shares of output shifting;
+  new journals = effect of journals with no works in the earlier period.
+The three parts sum to the total. Journals per period: ${[...bases, [last, later] as [string, any[]]].map(([p, rs]) => `${p} (n=${rs.length}): ${jn(rs)}`).join("; ")}.
+Labels on fewer than 10 works across these periods are left out.`;
+  const sections = MIX_FIELDS.map(([k, label]) => {
+    const all = [...new Set([...bases.flatMap(([, b]) => b), ...later].flatMap((r) => vals(r[k])))].sort();
+    const lines = all.map((v) => {
+      const count = [...bases.flatMap(([, b]) => b), ...later].filter((r) => vals(r[k]).includes(v)).length;
+      if (count < 10) return null;
+      const parts = bases.map(([p, b]) => {
+        const d = decompose(b, later, k, v);
+        return `from ${p} ${pct(d.p1)}: ${pp(d.p2 - d.p1)} = within ${pp(d.within)}, mix ${pp(d.mix)}, new journals ${pp(d.fresh)}`;
+      });
+      return `  ${v} (${last} ${pct(later.filter((r) => vals(r[k]).includes(v)).length / later.length)}) — ${parts.join(" · ")}`;
+    }).filter(Boolean);
+    return lines.length ? `${label}:\n${lines.join("\n")}` : null;
+  }).filter(Boolean);
+  return `${head}\n\n${sections.join("\n\n")}`;
+}
+
 function buildCrossTabs(prRows: any[], withImpactByYear: boolean): string {
   const coded = prRows.filter((r) => vals(r.research_approach).length > 0);
   const n = coded.length;
@@ -210,6 +285,21 @@ function buildCrossTabs(prRows: any[], withImpactByYear: boolean): string {
       return rs.length ? `  ${j} ${p} (n=${rs.length}): ${countLine(rs, k)}` : null;
     }).filter(Boolean)).join("\n")).join("\n\n");
 
+  // Corpus level by period (all journals pooled): steadier than single years,
+  // several of which have fewer than 30 works.
+  const periodRows: Record<string, any[]> = {};
+  for (const r of coded) {
+    const y = extractYear(r.created_at || "");
+    if (y) (periodRows[periodOf(y)] ||= []).push(r);
+  }
+  const usedPeriods = periods.filter((p) => periodRows[p]?.length);
+  const byPeriodSections = CROSS_FIELDS.filter(([k]) => withImpactByYear || !["impact_evidence_level", "impact_scope_domain"].includes(k))
+    .map(([k, label]) => `${label} BY PERIOD (all journals):\n` +
+      usedPeriods.map((p) => `  ${p} (n=${periodRows[p].length}): ${countLine(periodRows[p], k)}`).join("\n")
+    ).join("\n\n");
+
+  const mixSection = mixAdjusted(coded, usedPeriods);
+
   const pairs: [string, string][] = [
     ["research_approach", "research_approach"],
     ["methodological_framing", "methodological_framing"],
@@ -245,6 +335,10 @@ ${jy}
 
 ${byYearSections}
 
+${byPeriodSections}
+
+${mixSection}
+
 ${byJournalSections}
 
 ${jpSections}
@@ -271,6 +365,8 @@ const METHODS_NOTE = `HOW THE DATA WERE MADE — read before interpreting; state
 RULES FOR CLAIMS
 - Ground every quantitative claim in a figure from the statistics, with its denominator.
 - Before you say a change happens "within journals" or "in the field" rather than through journal mix, cite the per-journal figures (BY JOURNAL AND PERIOD) that show it for each journal you mean; if only some journals show it, say which.
+- For how much of a change is journal mix, quote CHANGE OVER TIME, SPLIT INTO WITHIN-JOURNAL CHANGE AND JOURNAL MIX; do not estimate it.
+- Describe trends from the BY PERIOD tables. If you show single years, show every year in the range, not a selection, and mark years under 30 works where you use them.
 - Any composite index you construct is your own construction: say how it is built and show the underlying label figures.`;
 
 function buildStats(rows: any[], scope = "all"): string {
@@ -532,7 +628,7 @@ Deno.serve(async (req) => {
 
 ${scopeParagraph}
 
-CROSS-TABULATIONS: the section of that name gives complete counts for the peer-reviewed subset: works by journal and year, every field by year and by journal, by journal and period, and label pairs (works carrying both labels). Use them for overlaps and trends instead of estimating from totals or bounds. Before reading a change over time as a change in the field, check WORKS BY JOURNAL AND YEAR and the BY JOURNAL AND PERIOD tables: it may be a change in which journals publish most. Treat years or groups with fewer than about 30 works as indicative only, and say so.
+CROSS-TABULATIONS: the section of that name gives complete counts for the peer-reviewed subset: works by journal and year, every field by year, by period (all journals) and by journal, by journal and period, the change between periods split into within-journal change and journal mix, and label pairs (works carrying both labels). Use them for overlaps and trends instead of estimating from totals or bounds. Before reading a change over time as a change in the field, check WORKS BY JOURNAL AND YEAR and the BY JOURNAL AND PERIOD tables: it may be a change in which journals publish most. Treat years or groups with fewer than about 30 works as indicative only, and say so.
 
 ${METHODS_NOTE}
 

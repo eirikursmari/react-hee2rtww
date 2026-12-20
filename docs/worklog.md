@@ -65,6 +65,17 @@ adds it as an appendix. Follow-ups no longer send the stored statistics back.
 Tests 11/11 (fakes); build passes. The year field itself is still unchecked
 against publication dates.
 
+**Then: periods and the mix split.** Answer 4 (with the methods note) stated
+its caveats well and got the arithmetic right, but built its year table on a
+selection of years (leaving out 2012, which contradicts its start point) and
+guessed that "roughly half" of the trend was journal mix. The stats now add
+every field BY PERIOD (all journals pooled) and CHANGE OVER TIME split exactly
+into within-journal change, journal mix and new journals, from ≤2014 and from
+2015–18 to 2023–26; two new claim rules point the model at them. Checked on the
+appendix counts: 2015–18 → 2023–26, practice-based +18.2 pts (within +7.0, mix
++12.3, new −1.0), theoretical −15.5 (within −8.7), autoethnographic +19.2
+(within +18.7). Adds ~5k tokens (~31k in all).
+
 ## 2026-12-18 — GDPR: draft checked against the system; code fixes
 
 **Input.** A Claude-drafted GDPR package (13 Dec, Icelandic + English, kept
