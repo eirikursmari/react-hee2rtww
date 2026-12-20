@@ -112,8 +112,9 @@ def main():
             continue
         if rec.get("kind"):
             kinds[rec["kind"]] += 1
-        cy = (r.get("created_at") or "")[:4]
-        if rec.get("date") and cy.isdigit():
+        m = re.search(r"(\d{4})", r.get("created_at") or "")   # stored in several formats
+        cy = m.group(1) if m else ""
+        if rec.get("date") and cy:
             d = int(rec["date"][:4]) - int(cy)
             shift[d] += 1
             if period(cy) != period(rec["date"][:4]):
