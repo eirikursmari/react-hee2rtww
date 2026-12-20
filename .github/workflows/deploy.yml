@@ -23,11 +23,6 @@ jobs:
       - name: Build
         run: CI=false npm run build
 
-      # Keeps Vercel from deploying the gh-pages branch (the repo is still
-      # connected to two Vercel projects; this app is served by GitHub Pages).
-      - name: Copy vercel.json to build output
-        run: cp vercel.json build/vercel.json
-
       - name: Deploy
         run: |
           git config user.email "github-actions[bot]@users.noreply.github.com"
