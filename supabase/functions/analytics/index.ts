@@ -256,6 +256,23 @@ ${offLines || "  none"}
 `;
 }
 
+// How the data were made. Sent to the model with every question, so that it
+// attaches the right caveats itself (it cannot see any of this in the counts).
+const METHODS_NOTE = `HOW THE DATA WERE MADE — read before interpreting; state the caveats that bear on your answer.
+- YEAR is taken from the Research Catalogue record's creation date ("created", else "date"). An exposition is often created before its journal issue appears, so a year may precede publication; this has not been checked against publication dates. Say so when a claim depends on exact years.
+- Every label is MODEL-CODED: Claude Sonnet 4.6 read each exposition's title, the first 800 characters of the abstract and the first 6,000 characters of the body (opening sections, not the full exposition, and no images or media) and assigned labels from fixed vocabularies (extraction schema v2.4). Author names were not sent. The coding has not yet been validated against expert coding. Labels drawn from the opening text may over-represent how authors frame and justify their work, relative to what the practice in later pages and media does.
+- ARTISTIC MEDIUM is the medium the text describes, not an inventory of the files in the exposition. Every exposition contains text; "text" as a medium means writing is part of the work.
+- IMPACT TYPES record only change the text EXPLICITLY claims; an empty value is common and correct. IMPACT EVIDENCE LEVEL is the strongest evidence that the claimed impact itself occurred (asserted / documented / externally validated). It is NOT a measure of how well the practice is documented.
+- RESEARCH THEMES (16) were derived from the peer-reviewed expositions themselves (topic modelling, then curated). RELEVANCE REACH is the coder's judgement of disciplinary breadth.
+- Values the coder returned outside the fixed lists are kept aside (OFF-VOCABULARY VALUES) and are not counted in any table; do not treat them as labels.
+- SDG labels come from a separate classifier (Aurora) run on title, keywords and abstract; it has been unavailable since December 2026, so recent works often lack them.
+- In the whole-corpus scope, most works outside the peer-reviewed journals were coded earlier with an older schema (v1) and vocabulary; research themes and reach exist mainly for the peer-reviewed subset.
+
+RULES FOR CLAIMS
+- Ground every quantitative claim in a figure from the statistics, with its denominator.
+- Before you say a change happens "within journals" or "in the field" rather than through journal mix, cite the per-journal figures (BY JOURNAL AND PERIOD) that show it for each journal you mean; if only some journals show it, say which.
+- Any composite index you construct is your own construction: say how it is built and show the underlying label figures.`;
+
 function buildStats(rows: any[], scope = "all"): string {
   // When scoped to a subset (currently the peer-reviewed journals) `rows` is
   // already that subset, so every distribution below is computed and denominated
@@ -517,7 +534,16 @@ ${scopeParagraph}
 
 CROSS-TABULATIONS: the section of that name gives complete counts for the peer-reviewed subset: works by journal and year, every field by year and by journal, by journal and period, and label pairs (works carrying both labels). Use them for overlaps and trends instead of estimating from totals or bounds. Before reading a change over time as a change in the field, check WORKS BY JOURNAL AND YEAR and the BY JOURNAL AND PERIOD tables: it may be a change in which journals publish most. Treat years or groups with fewer than about 30 works as indicative only, and say so.
 
+${METHODS_NOTE}
+
 This is a conversation — build on your previous answers when relevant.`;
+
+    // What the model was given, returned with the answer so the app can save
+    // it beside the answer (the statistics go only with the first question).
+    const provenance = {
+      model, generatedAt: new Date().toISOString(), system,
+      stats: history.length === 0 ? stats : null,
+    };
 
     // Per-call output ceiling. High enough that most answers finish in one call;
     // if a long analysis still hits the ceiling (stop_reason "max_tokens") we
@@ -613,7 +639,7 @@ This is a conversation — build on your previous answers when relevant.`;
                 ];
               }
             }
-            send({ done: true, total: rows.length, scopedTotal, scope, truncated: stop === "max_tokens" });
+            send({ done: true, total: rows.length, scopedTotal, scope, truncated: stop === "max_tokens", ...provenance });
           } catch (err: any) {
             console.error(err);
             send({ error: err.message ?? "Internal error" });
@@ -650,7 +676,7 @@ This is a conversation — build on your previous answers when relevant.`;
     }
 
     return Response.json(
-      { answer, total: rows.length, scopedTotal, scope, truncated: stop === "max_tokens" },
+      { answer, total: rows.length, scopedTotal, scope, truncated: stop === "max_tokens", ...provenance },
       { headers: CORS },
     );
 

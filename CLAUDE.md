@@ -174,6 +174,12 @@ one-off out-of-band deploy — no need to SSH into the server after a merge.
   period, label pairs, and the off-vocabulary values. About 25k tokens of input
   instead of ~4k. Prompted by two Opus tests (singular vs. processual work;
   practice-based vs. practice-as-research) that had to guess at overlaps.
+  Since the same day the model also gets a **methods note** (`METHODS_NOTE`:
+  what "year" is, the coder's reading window, impact = explicit claims only,
+  evidence level ≠ documentation, off-vocab, SDG gaps, v1 vs v2.4) and rules for
+  claims (cite per-journal figures before saying "within journals"; show the
+  parts of any index). Each answer returns its **provenance** (model, time,
+  instructions, statistics); the app's Download appends it as an appendix.
 - **Corpus Analytics subset scope** (2026-09-02): a **Whole corpus / Peer-reviewed
   journals** selector scopes every question, chart, and count to the chosen slice
   with a single denominator. Frontend `scopedRows` + scope-aware `buildStats(rows,

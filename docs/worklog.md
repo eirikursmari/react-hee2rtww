@@ -52,6 +52,19 @@ build passes. Supabase's limits page could not be fetched from the session, so
 whether a hard wall-clock cap (rather than the response-start timeout) applies
 is still to be seen in use.
 
+**Then: methods note + provenance.** Comparing three answers to the same
+practice-based vs. practice-as-research question showed the counted facts
+stable once the cross-tabs were in (answers 2 and 3 agree on every shared
+figure; the first, without them, had read a journal-mix effect as a turn in the
+field). What remained was overreach the model cannot see from the counts: a
+"within journals" claim its own per-journal figures did not support, impact
+evidence level read as documentation of practice, and no caveat that "year" is
+the RC record's creation date. So the instructions now carry `METHODS_NOTE` and
+claim rules, and every answer returns what the model was given; the Download
+adds it as an appendix. Follow-ups no longer send the stored statistics back.
+Tests 11/11 (fakes); build passes. The year field itself is still unchecked
+against publication dates.
+
 ## 2026-12-18 — GDPR: draft checked against the system; code fixes
 
 **Input.** A Claude-drafted GDPR package (13 Dec, Icelandic + English, kept

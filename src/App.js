@@ -1001,9 +1001,22 @@ export default function App() {
   function downloadAnalytics() {
     const date = new Date().toLocaleDateString("en-GB", { year: "numeric", month: "long", day: "numeric" });
     const slug = (analyticsConversation[0]?.q || "analytics").slice(0, 40).replace(/[^a-z0-9]+/gi, "-").toLowerCase();
-    const thread = analyticsConversation.map(({ q, a }) => `**Q:** ${q}\n\n${a}`).join("\n\n---\n\n");
+    const thread = analyticsConversation.map(({ q, a, model, at, scope }) =>
+      `**Q:** ${q}\n\n` + (model ? `*Model: ${model} · scope: ${scope} · ${at}*\n\n` : "") + a
+    ).join("\n\n---\n\n");
+    // Appendix: exactly what the model was given — the instructions (incl. the
+    // methods note) and the statistics sent with the first question — so an
+    // answer can be checked against its evidence later.
+    const first = analyticsConversation.find((e) => e.stats);
+    const appendix = first
+      ? `\n\n---\n\n## Appendix: what the model was given\n\n` +
+        `Model ${first.model}, scope "${first.scope}", generated ${first.at}. ` +
+        `The statistics below were sent with the first question; follow-ups build on the conversation.\n\n` +
+        `### Instructions\n\n\`\`\`text\n${first.system}\n\`\`\`\n\n` +
+        `### Statistics\n\n\`\`\`text\n${first.stats}\n\`\`\`\n`
+      : "";
     downloadMarkdown(`rc-analytics-${slug}.md`,
-      `# Research Catalogue — Corpus Analysis\n\n**Date:** ${date}\n\n---\n\n${thread}\n`
+      `# Research Catalogue — Corpus Analysis\n\n**Date:** ${date}\n\n---\n\n${thread}\n${appendix}`
     );
   }
 
@@ -1128,7 +1141,7 @@ export default function App() {
       const res = await fetch(siblingFnUrl(semanticUrl, "analytics"), {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-app-key": appKey },
-        body: JSON.stringify({ question: currentQ, model: modelId, history: analyticsConversation, scope: analyticsScope, stream: true }),
+        body: JSON.stringify({ question: currentQ, model: modelId, history: analyticsConversation.map(({ q, a }) => ({ q, a })), scope: analyticsScope, stream: true }),
       });
       if (!res.ok || !res.body) {
         let data = {};
@@ -1167,7 +1180,12 @@ export default function App() {
       if (streamErr) note = `\n\n---\n*The answer stopped early: ${streamErr}*`;
       else if (!done) note = "\n\n---\n*The answer was cut off by the server's time limit. Ask a narrower question, or ask it to continue.*";
       else if (done.truncated) note = "\n\n---\n*The answer reached the length limit and may be incomplete.*";
-      setAnalyticsConversation(prev => [...prev, { q: currentQ, a: answer + note }]);
+      setAnalyticsConversation(prev => [...prev, {
+        q: currentQ, a: answer + note,
+        // What the model was given, kept for the download (provenance).
+        model: done?.model || modelId, at: done?.generatedAt || new Date().toISOString(),
+        scope: done?.scope || analyticsScope, system: done?.system || "", stats: done?.stats || null,
+      }]);
       if (done?.total) setCorpusTotal(done.total);
     } catch (err) {
       setAnalyticsError("Analytics error: " + err.message);
