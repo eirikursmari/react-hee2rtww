@@ -84,6 +84,16 @@ practice-based × theoretical groups by period and by journal × period, ten key
 label pairs by period, and a computed note naming the baseline to headline
 (2015–18) with the caveat for the other (≤2014: 63% JAR, no VIS). ~33k tokens.
 
+**Then: the baseline note itself.** Answer 6 got every figure right and found
+the hybrid (practice + theory) group stable at about a third, and performative
+framing flat since 2011. But following the note it headlined a "collapse" of
+theoretical-only work (32.5% → 16.5% from 2015–18) that is really the JSS bulge
+receding: from ≤2014 it is 17.3% → 16.5%. The note flagged one-journal
+dominance only for the other baseline. Now it lists each period's largest
+journal, flags any at ≥40% (≤2014 JAR 63%, 2015–18 JSS 48%), warns when the
+headline baseline is one of them, and asks the model to read all periods before
+calling a change a trend.
+
 ## 2026-12-18 — GDPR: draft checked against the system; code fixes
 
 **Input.** A Claude-drafted GDPR package (13 Dec, Icelandic + English, kept

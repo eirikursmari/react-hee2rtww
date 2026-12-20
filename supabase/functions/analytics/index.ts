@@ -227,7 +227,7 @@ For each label: its share of all works in each period, then the change to ${last
   new journals = effect of journals with no works in the earlier period.
 The three parts sum to the total. Journals per period: ${[...bases, [last, later] as [string, any[]]].map(([p, rs]) => `${p} (n=${rs.length}): ${jn(rs)}`).join("; ")}.
 Labels on fewer than 10 works across these periods are left out.
-${baselineNote(bases, later)}`;
+${baselineNote(bases, later, last)}`;
   const sections = MIX_FIELDS.map(([k, label]) => {
     const all = [...new Set([...bases.flatMap(([, b]) => b), ...later].flatMap((r) => vals(r[k])))].sort();
     const lines = all.map((v) => {
@@ -247,7 +247,7 @@ ${baselineNote(bases, later)}`;
 // Which earlier period to headline a change from: the first one in which
 // every journal that publishes in both earlier periods is present. An earlier
 // base that lacks some of them, or is dominated by one journal, is flagged.
-function baselineNote(bases: [string, any[]][], later: any[]): string {
+function baselineNote(bases: [string, any[]][], later: any[], last: string): string {
   if (!bases.length) return "";
   const js = (rs: any[]) => new Set(rs.map((r) => journalOf(r) || "other"));
   const laterJ = js(later);
@@ -255,16 +255,30 @@ function baselineNote(bases: [string, any[]][], later: any[]): string {
     const bj = js(b);
     return bases.every(([, o]) => [...js(o)].every((j) => !laterJ.has(j) || bj.has(j)));
   }) || bases[bases.length - 1];
-  const notes = bases.filter(([p]) => p !== full[0]).map(([p, b]) => {
+  // Largest journal's share of a period; 40% or more is flagged as dominance.
+  const top = (rs: any[]) => {
     const c: Record<string, number> = {};
-    for (const r of b) { const j = journalOf(r) || "other"; c[j] = (c[j] || 0) + 1; }
-    const [top, k] = Object.entries(c).sort((x, y) => y[1] - x[1])[0];
+    for (const r of rs) { const j = journalOf(r) || "other"; c[j] = (c[j] || 0) + 1; }
+    const [j, k] = Object.entries(c).sort((x, y) => y[1] - x[1])[0];
+    return { j, share: Math.round(100 * k / rs.length), c };
+  };
+  const describe = (p: string, rs: any[]) => {
+    const t = top(rs);
+    return `${p} (n=${rs.length}): largest journal ${t.j} ${t.share}%${t.share >= 40 ? " — DOMINATED BY ONE JOURNAL" : ""}`;
+  };
+  const notes = bases.filter(([p]) => p !== full[0]).map(([p, b]) => {
+    const { c } = top(b);
     const missing = [...js(full[1])].filter((j) => !c[j] && laterJ.has(j));
-    return `${p} (n=${b.length}) is ${Math.round(100 * k / b.length)}% ${top}` +
-      (missing.length ? ` and has no ${missing.join(", ")} works, so ${missing.join(", ")} ${missing.length > 1 ? "count as new journals" : "counts as a new journal"} in changes from it` : "");
-  });
-  return `WHICH BASELINE TO HEADLINE: the change from ${full[0]}, the first period with all the long-running journals.` +
-    (notes.length ? ` Show the change from the other period(s) as well, with this caveat: ${notes.join("; ")}. Where the two baselines disagree in size or direction, say so.` : "");
+    return missing.length
+      ? `${p} has no ${missing.join(", ")} works, so ${missing.join(", ")} ${missing.length > 1 ? "count as new journals" : "counts as a new journal"} in changes from it`
+      : null;
+  }).filter(Boolean);
+  const fullTop = top(full[1]);
+  return `BASELINES. Composition of each period: ${[...bases, [last, later] as [string, any[]]].map(([p, rs]) => describe(p, rs)).join("; ")}.
+Headline the change from ${full[0]}, the first period with all the long-running journals, and show the change from the other period(s) as well${notes.length ? ` (${notes.join("; ")})` : ""}. Where they disagree in size or direction, say so.` +
+    (fullTop.share >= 40 ? `
+Caution: ${full[0]} itself is ${fullTop.share}% ${fullTop.j}, so changes from it partly measure ${fullTop.j}'s shrinking share rather than a trend.` : "") + `
+Before calling a change a collapse, surge, turn or trend, read the label across ALL periods (the BY PERIOD and GROUPS BY PERIOD tables). If the baseline period is the odd one out and the latest period is back near the earlier level, call it a temporary rise or dip that receded, not a trend.`;
 }
 
 // The practice-based × theoretical split (the four groups a practice-based /
@@ -441,7 +455,7 @@ const METHODS_NOTE = `HOW THE DATA WERE MADE — read before interpreting; state
 RULES FOR CLAIMS
 - Ground every quantitative claim in a figure from the statistics, with its denominator.
 - Before you say a change happens "within journals" or "in the field" rather than through journal mix, cite the per-journal figures (BY JOURNAL AND PERIOD) that show it for each journal you mean; if only some journals show it, say which.
-- For how much of a change is journal mix, quote CHANGE OVER TIME, SPLIT INTO WITHIN-JOURNAL CHANGE AND JOURNAL MIX; do not estimate it. Headline the baseline it names (WHICH BASELINE TO HEADLINE) and report the other with its caveat; do not pick whichever baseline gives the larger change.
+- For how much of a change is journal mix, quote CHANGE OVER TIME, SPLIT INTO WITHIN-JOURNAL CHANGE AND JOURNAL MIX; do not estimate it. Follow the BASELINES note: headline the baseline it names, report the other with its caveat, and do not pick whichever baseline gives the larger change. If a baseline period is dominated by one journal, a change from it is partly that journal's shrinking share; read the label across all periods before calling it a trend.
 - For how combinations of labels (e.g. practice-based with or without theoretical) change over time or differ between journals, use the GROUPS and KEY LABEL PAIRS BY PERIOD tables; the other PAIRS tables are for the whole subset only.
 - Describe trends from the BY PERIOD tables. If you show single years, show every year in the range, not a selection, and mark years under 30 works where you use them.
 - Any composite index you construct is your own construction: say how it is built and show the underlying label figures.`;
