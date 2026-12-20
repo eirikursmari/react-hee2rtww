@@ -19,7 +19,8 @@ Work continues as an ongoing research tool.)
   `supabase/functions/`: `search`, `analytics`, `claude`, `media`,
   `schema-builder`, `rc-proxy`. All deployed `--no-verify-jwt`.
   Project ref: `tnxmralkmylmkeesblvj`.
-- **Pipeline** — Python in `pipeline/`. `pipeline.py` is the indexer/extractor;
+- **Pipeline** — Python in `pipeline/`, run on a Hetzner server in Frankfurt
+  (collection; holds `~/rc-keys.env`) and weekly on GitHub Actions. `pipeline.py` is the indexer/extractor;
   supporting scripts alongside it (see below). Embeddings: OpenAI
   `text-embedding-3-small` (1536-dim). Extraction: Claude (see decisions).
 - **Data** — `expositions` table (metadata + extracted dimensions),
@@ -238,8 +239,8 @@ one-off out-of-band deploy — no need to SSH into the server after a merge.
   Iceland DPO. `docs/gdpr-review.md` checks its claims against the system. Code
   fixes have landed; still open: the draft's wording (affiliation, "not
   republished", processors incl. **Supabase** and GitHub Actions, Elja instead of
-  "own equipment", app users), the DPAs (Supabase is in the EU: Frankfurt,
-  confirmed 2026-12-20), the retention
+  "own equipment", app users), the DPAs (hosting confirmed 2026-12-20: Supabase DB in
+  Ireland, the Hetzner collection server in Frankfurt; both EU), the retention
   period, the DPO review, and a privacy panel in the app.
 - **Withdrawn works**: a 404 from RC now **purges** the work's chunks, media,
   author/title/abstract and free-text fields, keeping the id, flag and
