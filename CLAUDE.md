@@ -296,6 +296,7 @@ one-off out-of-band deploy — no need to SSH into the server after a merge.
   destructive, ambiguous, or explicitly flagged as needing review.
 - Migrations are hand-run in the Supabase SQL editor (files in `pipeline/*.sql`,
   idempotent). No automated migration runner.
+- **Keep `vercel.json` (root and `public/`).** It only holds `git.deploymentEnabled: false`: the repo is still connected to two Vercel projects, and without it every push to `main` or `gh-pages` triggers a failing Vercel deploy (and an email). Deleting it on 2026-12-18 caused exactly that until 2026-12-20.
 - **No secrets in the repo.** Keys live in `~/rc-keys.env` on the server.
 - Verify App.js changes with a production build before committing (a prior
   hook-ordering bug shipped a blank page).
