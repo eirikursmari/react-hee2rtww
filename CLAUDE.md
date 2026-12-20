@@ -248,7 +248,9 @@ one-off out-of-band deploy — no need to SSH into the server after a merge.
 - **Weekly indexer coding**: `update-index.yml` codes new works with Sonnet 4.6
   (`ANTHROPIC_API_KEY` repo secret set 2026-12-18) and passes `--core-only`: the
   stored custom dimensions are left out of extraction, only the v2.4 core is
-  coded. A final step runs `--classify-only` so new works get SDG labels.
+  coded. A final step runs `--classify-only` for SDG labels, **but the
+  classifier endpoint is dead** (403 from openalex.org, 2026-12-19): 422 works
+  lack `sdg_labels`, and new works won't get them until it is replaced. Parked.
   Extraction now *merges* into `custom_metadata` (it used to overwrite it, wiping
   `sdg_labels`). Manual `extract_only` runs default to `pending_only=true`;
   `pending_only=false` would also re-code the ~3.6k old v1 rows (~$150).

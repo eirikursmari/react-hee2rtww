@@ -69,6 +69,14 @@ and gains a step that runs `--classify-only` after indexing, so works without
 SDG labels (including those 5) get them. Then a manual pending-only run for the
 ~363-work backlog.
 
+**Result (2026-12-19, run 50478254693):** 363 coded, 0 failed, core v2.4 only
+(log: "leaving 6 custom dimension(s) out"). The SDG step did nothing: the
+classifier endpoint stored in `pipeline_config.classifier_config` now answers
+403 from openalex.org (the old Aurora service seems to redirect there), so all
+422 works without `sdg_labels` stayed unlabelled, among them 3 of the 5 test
+works (4769129, 4714107, 820973). SDG labels for newer works have probably not
+been added for a while. Left as it is for now; the step fails harmlessly.
+
 ## 2026-10-02 → 10-31 — UI fixes, capped enrichment cost, grant text, Elja HPC
 
 **UI fixes (shipped to `main`).** `f05478c`: the Filters panel was illegible in
