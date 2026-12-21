@@ -107,7 +107,10 @@ list keep `created`); 128 change period (mostly one period later); a second dry
 run finds 0 to write. The analytics now dates by issue, leaves out 29
 editorials and 3 JSS site pages, and flags JSS issues 1–6 (51 works), whose RC
 dates are their 2018 move onto RC — the user chose to keep those dates, flagged,
-rather than mark them undated. Original JSS 1–6 issue dates still unknown.
+rather than mark them undated. Then (2026-12-21) the user supplied the journal's
+issue list: JSS 1–2 2012, 3–5 2013, 6 2014. Issues 7–15 on it match the dates
+computed from RC, so the method holds; 1–6 now carry those years (year only,
+`date_source` set), moving 51 JSS works from 2015–18 to ≤2014.
 
 ## 2026-12-18 — GDPR: draft checked against the system; code fixes
 

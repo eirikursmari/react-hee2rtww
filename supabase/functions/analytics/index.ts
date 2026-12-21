@@ -93,13 +93,13 @@ function yearSourceLine(rows: any[]): string {
   const byIssue = rows.filter((r) => r.year_source === "issue").length;
   const per: Record<string, number> = {};
   for (const r of rows) {
-    if (!r.custom_metadata?.issue?.jss_migrated) continue;
+    if (!r.custom_metadata?.issue?.date_source) continue;
     const y = extractYear(r.created_at || "");
     if (y) per[periodOf(y)] = (per[periodOf(y)] || 0) + 1;
   }
   const mig = Object.entries(per).map(([p, n]) => `${p} ${n}`).join(", ");
   return `YEAR SOURCE: ${byIssue} of ${rows.length} works are dated by their journal issue's publication date; ${rows.length - byIssue} by the RC record's creation date (no issue date known).` +
-    (mig ? ` JSS issues 1–6 carry the date of their 2018 move onto RC, not their original issue date: ${mig}.` : "") +
+    (mig ? ` JSS issues 1–6 (moved onto RC in 2018) are dated by their original year from the journal's issue list (year only): ${mig}.` : "") +
     ` Left out as not research expositions: ${EXCLUDED.editorial} editorials, ${EXCLUDED.site_page} journal site pages.`;
 }
 
@@ -478,7 +478,7 @@ ${offLines || "  none"}
 // How the data were made. Sent to the model with every question, so that it
 // attaches the right caveats itself (it cannot see any of this in the counts).
 const METHODS_NOTE = `HOW THE DATA WERE MADE — read before interpreting; state the caveats that bear on your answer.
-- YEAR is the publication date of the work's journal issue (from RC's master list) where known, otherwise the RC record's creation date, which often precedes publication; the YEAR SOURCE line says how many works use each. JSS issues 1–6 were moved onto RC in 2018 and carry the date of that move, not their original issue date, so JSS figures before 2019 are approximate; say so when a claim rests on them.
+- YEAR is the publication date of the work's journal issue (from RC's master list) where known, otherwise the RC record's creation date, which often precedes publication; the YEAR SOURCE line says how many works use each. JSS issues 1–6 were moved onto RC in 2018; they are dated by the original year from the journal's issue list (2012–2014).
 - Editorials and journal site pages are left out of every count; they are not research expositions.
 - Every label is MODEL-CODED: Claude Sonnet 4.6 read each exposition's title, the first 800 characters of the abstract and the first 6,000 characters of the body (opening sections, not the full exposition, and no images or media) and assigned labels from fixed vocabularies (extraction schema v2.4). Author names were not sent. The coding has not yet been validated against expert coding. Labels drawn from the opening text may over-represent how authors frame and justify their work, relative to what the practice in later pages and media does.
 - ARTISTIC MEDIUM is the medium the text describes, not an inventory of the files in the exposition. Every exposition contains text; "text" as a medium means writing is part of the work.

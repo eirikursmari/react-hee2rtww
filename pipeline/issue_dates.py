@@ -12,8 +12,8 @@ most of the issue's works carry (ties: the earliest).
 
 Written to custom_metadata.issue (merged; nothing else is touched):
     {"id", "number", "title", "date": "YYYY-MM-DD",
-     "jss_migrated": true   # JSS issues 1–6, moved onto RC in 2018: their
-                            # dates are the move, not the original issue
+     "date_source": "...",  # only when the date is a documented correction
+                            # (JSS issues 1–6, see JSS_ORIGINAL_YEARS)
      "kind": "editorial" | "site_page"   # left out of the analytics
     }
 
@@ -37,7 +37,12 @@ PAGE = 1000
 
 # JSS pages that are not expositions (home page, book reviews, tables of contents).
 SITE_PAGE_IDS = {558606, 558982, 558896}
-JSS_MIGRATED_ISSUES = {"01", "02", "03", "04", "05", "06"}
+# JSS issues 1–6 were moved onto RC in 2018; their RC dates are that move.
+# Original years from the journal's own issue list (supplied 2026-12-21; the
+# list gives years only, so these are stored as a bare year). Issues 7–15 on
+# the same list match the issue dates computed from RC, which supports it.
+JSS_ORIGINAL_YEARS = {"01": "2012", "02": "2012", "03": "2013",
+                      "04": "2013", "05": "2013", "06": "2014"}
 EDITORIAL = re.compile(r"\beditorial\b", re.I)
 
 
@@ -68,8 +73,9 @@ def issue_records(master):
         iss = e["issue"]
         rec = {"id": iss.get("id"), "number": iss.get("number"), "title": iss.get("title"),
                "date": issue_date.get(iss.get("id"))}
-        if journal_short(e) == "JSS" and iss.get("number") in JSS_MIGRATED_ISSUES:
-            rec["jss_migrated"] = True
+        if journal_short(e) == "JSS" and iss.get("number") in JSS_ORIGINAL_YEARS:
+            rec["date"] = JSS_ORIGINAL_YEARS[iss["number"]]
+            rec["date_source"] = "JSS issue list (year only); RC dates are the 2018 move onto RC"
         if e["id"] in SITE_PAGE_IDS:
             rec["kind"] = "site_page"
         elif EDITORIAL.search(e.get("title") or ""):
@@ -119,8 +125,8 @@ def main():
             shift[d] += 1
             if period(cy) != period(rec["date"][:4]):
                 moved[f"{period(cy)} → {period(rec['date'][:4])}"] += 1
-        if rec.get("jss_migrated"):
-            migrated[period(rec["date"][:4]) if rec.get("date") else "?"] += 1
+        if rec.get("date_source"):
+            migrated[period(rec["date"][:4])] += 1
         cm = dict(r.get("custom_metadata") or {})
         if cm.get("issue") != rec:
             cm["issue"] = rec
@@ -137,7 +143,7 @@ def main():
         f"- Works that change period: {sum(moved.values())}",
         *[f"  - {k}: {v}" for k, v in sorted(moved.items())],
         f"- Left out of the analytics: editorials {kinds['editorial']}, site pages {kinds['site_page']}",
-        f"- JSS issues 1–6 (dates are the 2018 move onto RC) by period: "
+        f"- JSS issues 1–6 (original years from the journal's issue list) by period: "
         + ", ".join(f"{k} {v}" for k, v in sorted(migrated.items())),
     ]
     report = "\n".join(lines)
