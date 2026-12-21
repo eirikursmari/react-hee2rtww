@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """
 validation_sample.py — draw the sample for the coding-validation study
-(January–February 2027; plan in the "Validating the coding" doc).
+(plan: the "Validation study in two parts, 2027" doc). Defaults are Part 1
+(January–February 2027): 100 core works, at least 3 per cell, 10 calibration.
+Part 2 (autumn): --n 60 --min-per-cell 2 --calibration 5 --exclude <Part 1
+manifest.json>, so no work is drawn twice.
 
 Draws, reproducibly from a seed:
-  - a CORE sample (default 120) of peer-reviewed works, stratified by
+  - a CORE sample (default 100) of peer-reviewed works, stratified by
     journal × period: every cell gets at least --min-per-cell works (or all of
     them, if it has fewer); the rest is allocated in proportion to cell size
     (largest remainders). Within each cell the works are ordered by the model's
     practice-based × theoretical group and drawn at an even interval from a
     random start, so every group appears in proportion.
-  - a CALIBRATION set (default 15) from the works left over, drawn the same
+  - a CALIBRATION set (default 10) from the works left over, drawn the same
     systematic way across all journals and periods. Used to train the codebook;
     never scored.
 
@@ -27,16 +30,19 @@ Modes:
 
 --write fetches each sampled work's text from RC and writes, in --out:
   core_sheet.csv, calibration_sheet.csv  — coding sheets for the experts:
-        code, RC link, title and empty label columns. No model labels and no
-        author names. Rows in random order, so journals are mixed.
+        code, RC link, title, one yes/no column per value of the coded fields
+        (CODED_FIELDS; values read from extraction_schema.json), then role of
+        practice, rationale, evidence quote, values missing from the lists, and
+        notes. No model labels and no author names. Rows in random order, so journals are mixed.
   texts/<code>.txt  — the text the model saw: title (first 70 characters),
         abstract (first 800) and body (first 6,000), as in
         pipeline.build_extraction_prompt; plus the full title.
   model_labels.json — the model's labels for the sampled works, frozen at the
         draw date. PRIVATE: holds per-work impact labels, so it stays on the
         server and out of the repository and of any shared folder.
-  manifest.json — seed, date, settings, allocation, and the ids of every
-        eligible work, so the draw can be checked and repeated.
+  manifest.json — seed, date, settings, allocation, the ids drawn and the ids
+        of every eligible work, so the draw can be checked, repeated and
+        excluded from a later one (--exclude).
 
 Run --write on the server (output/ is git-ignored), not on GitHub Actions:
 artifacts of a public repository can be downloaded by any signed-in user.
@@ -71,23 +77,31 @@ PR_JOURNALS = [
 JOURNAL_ORDER = [j for j, _ in PR_JOURNALS]
 GROUPS = ["practice-based only", "both", "theoretical only", "neither"]
 
-# Labels the experts code (see the plan's "What gets coded" table).
-LABELS = [
-    ("practice_based", "research_approach", "practice-based"),
-    ("theoretical", "research_approach", "theoretical"),
-    ("autoethnographic", "research_approach", "autoethnographic"),
-    ("performative", "research_approach", "performative"),
-    ("collaborative", "research_approach", "collaborative"),
-    ("comparative", "research_approach", "comparative"),
-    ("relational", "methodological_framing", "relational"),
-    ("epistemic_methodological", "impact_types", "epistemic / methodological"),
-]
+# Fields the experts code in Part 1 (artistic medium is left out). Every value
+# of each field becomes one yes/no column; values come from the schema file, so
+# the sheets always match the vocabulary the model was given.
+CODED_FIELDS = ["research_approach", "methodological_framing", "research_themes",
+                "relevance_reach", "impact_types", "impact_evidence_level",
+                "impact_scope_domain"]
+SCHEMA_PATH = Path(__file__).with_name("extraction_schema.json")
+
+
+def schema_values(path=SCHEMA_PATH):
+    dims = {d.get("name") or d.get("key"): d for d in json.loads(path.read_text())["array_dimensions"]}
+    missing = [f for f in CODED_FIELDS if f not in dims or not dims[f].get("values")]
+    if missing:
+        sys.exit(f"extraction_schema.json has no value list for: {', '.join(missing)}")
+    return {f: list(dims[f]["values"]) for f in CODED_FIELDS}
+
+
+# (column, field, value), e.g. ("research_approach: practice-based", "research_approach", "practice-based")
+LABELS = [(f"{f}: {v}", f, v) for f, vs in schema_values().items() for v in vs]
 SHEET_COLUMNS = (["code", "rc_url", "title"] + [k for k, _, _ in LABELS]
-                 + ["role_of_practice", "rationale", "evidence_quote", "notes"])
+                 + ["role_of_practice", "rationale", "evidence_quote", "missing_values", "notes"])
 
 TITLE_MAX, ABSTRACT_MAX, BODY_MAX = 70, 800, 6000   # as in pipeline.py
 FIELDS = ("id,title,abstract,published_in,created_at,custom_metadata,unavailable,"
-          "extracted_at,research_approach,methodological_framing,impact_types")
+          "extracted_at," + ",".join(CODED_FIELDS))
 
 
 # ── Pure helpers (no network) ─────────────────────────────────────────────────
@@ -214,6 +228,20 @@ def assign_codes(core, calib, seed):
             [(f"C{i:02d}", r) for i, r in enumerate(calib, 1)])
 
 
+def exclude_earlier(rows, manifests, left_out):
+    """Drop works drawn before (core and calibration) in the given manifests."""
+    taken = set()
+    for m in manifests:
+        ids = json.loads(Path(m).read_text()).get("sample_ids")
+        if not ids:
+            sys.exit(f"{m} has no sample_ids (drawn before --exclude existed?)")
+        taken |= set(ids.get("core", [])) | set(ids.get("calibration", []))
+    kept = [r for r in rows if r["id"] not in taken]
+    if taken:
+        left_out["in an earlier draw"] = len(rows) - len(kept)
+    return kept
+
+
 def report(eligible, core, calib, alloc, sizes, left_out, args):
     eligible_n = len(eligible)
     def cell_line(j):
@@ -310,9 +338,8 @@ def write_outputs(out, coded_core, coded_calib, alloc, sizes, eligible, args):
             "code": code, "id": r["id"], "set": "core" if code.startswith("V") else "calibration",
             "journal": r["_journal"], "period": r["_period"], "year": r["_year"],
             "group": r["_group"], "extracted_at": r.get("extracted_at"),
-            **{k: (lab in vals(r.get(field))) for k, field, lab in LABELS},
-            "research_approach": vals(r.get("research_approach")),
-            "methodological_framing": vals(r.get("methodological_framing")),
+            "labels": {k: (lab in vals(r.get(field))) for k, field, lab in LABELS},
+            **{f: vals(r.get(f)) for f in CODED_FIELDS},
         })
     (out / "model_labels.json").write_text(json.dumps(snapshot, ensure_ascii=False, indent=1), encoding="utf-8")
 
@@ -324,7 +351,11 @@ def write_outputs(out, coded_core, coded_calib, alloc, sizes, eligible, args):
                   "window": f"title[:{TITLE_MAX}], abstract[:{ABSTRACT_MAX}], body[:{BODY_MAX}]"},
         "allocation": [{"journal": j, "period": p, "works": sizes[(j, p)], "sample": alloc[(j, p)]}
                        for (j, p) in sorted(sizes, key=lambda c: (JOURNAL_ORDER.index(c[0]), PERIODS.index(c[1])))],
+        "fields": CODED_FIELDS,
         "labels": [k for k, _, _ in LABELS],
+        "excluded_earlier_draws": [str(p) for p in args.exclude],
+        "sample_ids": {"core": sorted(r["id"] for _, r in coded_core),
+                       "calibration": sorted(r["id"] for _, r in coded_calib)},
         "eligible_ids": sorted(r["id"] for r in eligible),
         "text_fetch_failed": failed,
     }
@@ -339,9 +370,11 @@ def main():
     ap.add_argument("--write", action="store_true", help="write the sample files (default: dry run)")
     ap.add_argument("--out", default="output/validation", help="folder for --write")
     ap.add_argument("--seed", type=int, default=20270104)
-    ap.add_argument("--n", type=int, default=120, help="core sample size")
-    ap.add_argument("--min-per-cell", type=int, default=4)
-    ap.add_argument("--calibration", type=int, default=15)
+    ap.add_argument("--n", type=int, default=100, help="core sample size")
+    ap.add_argument("--min-per-cell", type=int, default=3)
+    ap.add_argument("--calibration", type=int, default=10)
+    ap.add_argument("--exclude", action="append", default=[], type=Path, metavar="MANIFEST",
+                    help="manifest.json of an earlier draw; its works are not drawn again (repeatable)")
     args = ap.parse_args()
 
     url, key = os.environ.get("SUPABASE_URL"), os.environ.get("SUPABASE_SERVICE_KEY")
@@ -351,6 +384,7 @@ def main():
     sb = create_client(url, key)
 
     eligible, left_out = eligible_rows(fetch_rows(sb))
+    eligible = exclude_earlier(eligible, args.exclude, left_out)
     core, calib, alloc, sizes = draw(eligible, args.n, args.min_per_cell, args.calibration, args.seed)
     report(eligible, core, calib, alloc, sizes, left_out, args)
     if args.write:
