@@ -545,3 +545,7 @@ testing the live Q&A:
   "journal for artistic research" phrase also matches **ARJAZZ – Journal for
   Artistic Research in Jazz** (5) — kept deliberately, so scope = 7 journals /
   889. No false positives among other performing-arts portals (0 themed).
+
+## 2026-12-21 (later) — Validation sample script
+
+- `pipeline/validation_sample.py` + workflow "Validation sample (dry run)": seeded stratified draw for the Jan–Feb 2027 validation study (120 core + 15 calibration). Tested on synthetic data with the run-8 cell sizes: allocation matches the plan; group shares in the sample within 0.5 points of the corpus; the draw is identical whatever the row order. `--write` (server only) produces the expert coding sheets, the text the model saw, a private snapshot of the model's labels and a manifest.
