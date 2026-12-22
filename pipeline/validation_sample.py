@@ -6,6 +6,10 @@ validation_sample.py — draw the sample for the coding-validation study
 Part 2 (autumn): --n 60 --min-per-cell 2 --calibration 5 --exclude <Part 1
 manifest.json>, so no work is drawn twice.
 
+Each coder gets their own works: --overlap works (default half the core) are
+coded by every coder, for agreement; the rest are split between the coders.
+All coders code the calibration set.
+
 Draws, reproducibly from a seed:
   - a CORE sample (default 100) of peer-reviewed works, stratified by
     journal × period: every cell gets at least --min-per-cell works (or all of
@@ -27,13 +31,20 @@ Modes:
                                             # counts only, no per-work output
   python3 validation_sample.py --write      # also write the sample files to
                                             # --out (default output/validation)
+  python3 validation_sample.py --sheets output/validation --codebook codebook.xlsx
+        # after calibration: new coding_<coder>.xlsx with the frozen codebook,
+        # in output/validation/sheets-<codebook name>/ (no database access)
 
 --write fetches each sampled work's text from RC and writes, in --out:
-  core_sheet.csv, calibration_sheet.csv  — coding sheets for the experts:
-        code, RC link, title, one yes/no column per value of the coded fields
-        (CODED_FIELDS; values read from extraction_schema.json), then role of
-        practice, rationale, evidence quote, values missing from the lists, and
-        notes. No model labels and no author names. Rows in random order, so journals are mixed.
+  sheets/calibration_<coder>.xlsx, sheets/coding_<coder>.xlsx — Excel coding
+        workbooks (validation_sheets.py): code, RC link, title, one 1/empty
+        column per value of the coded fields (CODED_FIELDS; values read from
+        extraction_schema.json), role of practice, rationale, evidence quote,
+        values missing from the lists, notes; plus checks, a worked example,
+        the codebook and the role-of-practice list. No model labels and no
+        author names. Each coder's rows are in a random order of their own.
+  codebook_draft.xlsx — the codebook to fill in (Codebook and Role of
+        practice tabs) before or after calibration.
   texts/<code>.txt  — the text the model saw: title (first 70 characters),
         abstract (first 800) and body (first 6,000), as in
         pipeline.build_extraction_prompt; plus the full title.
@@ -47,10 +58,10 @@ Modes:
 Run --write on the server (output/ is git-ignored), not on GitHub Actions:
 artifacts of a public repository can be downloaded by any signed-in user.
 
-Needs SUPABASE_URL and SUPABASE_SERVICE_KEY. Writes nothing to the database.
+Needs SUPABASE_URL and SUPABASE_SERVICE_KEY (not for --sheets), and openpyxl
+for --write and --sheets. Writes nothing to the database.
 """
 import argparse
-import csv
 import json
 import math
 import os
@@ -94,10 +105,13 @@ def schema_values(path=SCHEMA_PATH):
     return {f: list(dims[f]["values"]) for f in CODED_FIELDS}
 
 
+def schema_prompts(path=SCHEMA_PATH):
+    dims = {d.get("name") or d.get("key"): d for d in json.loads(path.read_text())["array_dimensions"]}
+    return {f: dims[f].get("prompt", "") for f in CODED_FIELDS}
+
+
 # (column, field, value), e.g. ("research_approach: practice-based", "research_approach", "practice-based")
 LABELS = [(f"{f}: {v}", f, v) for f, vs in schema_values().items() for v in vs]
-SHEET_COLUMNS = (["code", "rc_url", "title"] + [k for k, _, _ in LABELS]
-                 + ["role_of_practice", "rationale", "evidence_quote", "missing_values", "notes"])
 
 TITLE_MAX, ABSTRACT_MAX, BODY_MAX = 70, 800, 6000   # as in pipeline.py
 FIELDS = ("id,title,abstract,published_in,created_at,custom_metadata,unavailable,"
@@ -228,6 +242,28 @@ def assign_codes(core, calib, seed):
             [(f"C{i:02d}", r) for i, r in enumerate(calib, 1)])
 
 
+def split_coders(coded_core, coders, overlap, seed):
+    """Every coder gets the `overlap` shared works plus an even share of the
+    rest. Shared works are drawn systematically across journal × period ×
+    group, so they mirror the sample; the rest are dealt out in the same order.
+    Returns ({coder: [codes in that coder's own random order]}, shared codes)."""
+    rng = random.Random(f"{seed}-coders")
+    gorder = {g: i for i, g in enumerate(GROUPS)}
+    tiebreak = {code: rng.random() for code, _ in sorted(coded_core)}
+    ordered = sorted(coded_core, key=lambda cr: (JOURNAL_ORDER.index(cr[1]["_journal"]),
+                                                 PERIODS.index(cr[1]["_period"]),
+                                                 gorder[cr[1]["_group"]], tiebreak[cr[0]]))
+    shared = systematic(ordered, overlap, rng)
+    shared_codes = {c for c, _ in shared}
+    rest = [cr for cr in ordered if cr[0] not in shared_codes]
+    out = {}
+    for i, coder in enumerate(coders):
+        codes = sorted(shared_codes) + [c for c, _ in rest[i::len(coders)]]
+        random.Random(f"{seed}-order-{coder}").shuffle(codes)
+        out[coder] = codes
+    return out, sorted(shared_codes)
+
+
 def exclude_earlier(rows, manifests, left_out):
     """Drop works drawn before (core and calibration) in the given manifests."""
     taken = set()
@@ -314,23 +350,44 @@ def rc_url(expo_id):
     return f"https://www.researchcatalogue.net/view/{expo_id}"
 
 
+def write_sheets(folder, sheet_rows, assignment, calibration_codes, *, study, codebook=None, which=("calibration", "coding")):
+    """The coders' workbooks. sheet_rows: {code: (code, rc_url, title)}."""
+    from validation_sheets import write_workbook
+    values, prompts = schema_values(), schema_prompts()
+    folder.mkdir(parents=True, exist_ok=True)
+    written = []
+    for coder, codes in assignment.items():
+        sets = {"calibration": ("calibration set", calibration_codes), "coding": ("core sample", codes)}
+        for kind in which:
+            set_name, cs = sets[kind]
+            path = folder / f"{kind}_{coder}.xlsx"
+            write_workbook(path, [sheet_rows[c] for c in cs], values, prompts,
+                           coder=coder, set_name=set_name, study=study, codebook=codebook)
+            written.append(path.name)
+    return written
+
+
 def write_outputs(out, coded_core, coded_calib, alloc, sizes, eligible, args):
+    from validation_sheets import write_workbook
     out.mkdir(parents=True, exist_ok=True)
     (out / "texts").mkdir(exist_ok=True)
     failed = []
-    for name, coded in (("core_sheet.csv", coded_core), ("calibration_sheet.csv", coded_calib)):
-        with open(out / name, "w", newline="", encoding="utf-8") as fh:
-            w = csv.writer(fh)
-            w.writerow(SHEET_COLUMNS)
-            for code, r in coded:
-                w.writerow([code, rc_url(r["id"]), r.get("title") or ""] + [""] * (len(SHEET_COLUMNS) - 3))
-                text = model_text(r)
-                if text is None:
-                    failed.append(code)
-                    text = "(RC text could not be fetched; code from the RC link)\n"
-                (out / "texts" / f"{code}.txt").write_text(
-                    f"{code}\nFull title: {r.get('title') or ''}\n{rc_url(r['id'])}\n\n"
-                    "--- Text given to the model ---\n" + text, encoding="utf-8")
+    for code, r in coded_core + coded_calib:
+        text = model_text(r)
+        if text is None:
+            failed.append(code)
+            text = "(RC text could not be fetched; code from the RC link)\n"
+        (out / "texts" / f"{code}.txt").write_text(
+            f"{code}\nFull title: {r.get('title') or ''}\n{rc_url(r['id'])}\n\n"
+            "--- Text given to the model ---\n" + text, encoding="utf-8")
+
+    coders = args.coder_list
+    assignment, shared = split_coders(coded_core, coders, args.overlap, args.seed)
+    sheet_rows = {code: (code, rc_url(r["id"]), r.get("title") or "") for code, r in coded_core + coded_calib}
+    calib_codes = [c for c, _ in coded_calib]
+    written = write_sheets(out / "sheets", sheet_rows, assignment, calib_codes, study=args.study)
+    write_workbook(out / "codebook_draft.xlsx", [], schema_values(), schema_prompts(),
+                   coder="(project lead)", set_name="codebook draft", study=args.study)
 
     snapshot = []
     for code, r in coded_core + coded_calib:
@@ -351,6 +408,11 @@ def write_outputs(out, coded_core, coded_calib, alloc, sizes, eligible, args):
                   "window": f"title[:{TITLE_MAX}], abstract[:{ABSTRACT_MAX}], body[:{BODY_MAX}]"},
         "allocation": [{"journal": j, "period": p, "works": sizes[(j, p)], "sample": alloc[(j, p)]}
                        for (j, p) in sorted(sizes, key=lambda c: (JOURNAL_ORDER.index(c[0]), PERIODS.index(c[1])))],
+        "study": args.study,
+        "coders": coders, "overlap": args.overlap,
+        "assignment": assignment, "shared": shared,
+        "calibration_codes": calib_codes,
+        "sheet_rows": [list(sheet_rows[c]) for c in sorted(sheet_rows)],
         "fields": CODED_FIELDS,
         "labels": [k for k, _, _ in LABELS],
         "excluded_earlier_draws": [str(p) for p in args.exclude],
@@ -360,9 +422,29 @@ def write_outputs(out, coded_core, coded_calib, alloc, sizes, eligible, args):
         "text_fetch_failed": failed,
     }
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"\nWrote {len(coded_core)} + {len(coded_calib)} works to {out}/"
+    print(f"\nWrote {len(coded_core)} + {len(coded_calib)} works to {out}/; workbooks: {', '.join(written)}"
           + (f"; RC text not fetched for {', '.join(failed)}" if failed else ""))
     print("model_labels.json holds per-work impact labels: keep it on this machine.")
+
+
+def rebuild_sheets(args):
+    """After calibration: new coding workbooks carrying the frozen codebook."""
+    from validation_sheets import load_codebook
+    if not args.codebook:
+        sys.exit("--sheets needs --codebook")
+    m = json.loads((args.sheets / "manifest.json").read_text())
+    if "assignment" not in m:
+        sys.exit("that manifest has no coder assignment (drawn before the Excel sheets)")
+    if m["fields"] != CODED_FIELDS or m["labels"] != [k for k, _, _ in LABELS]:
+        sys.exit("the schema's coded values have changed since the draw; the sheets would not match")
+    codebook = load_codebook(args.codebook)
+    folder = args.sheets / f"sheets-{args.codebook.stem}"
+    rows = {r[0]: tuple(r) for r in m["sheet_rows"]}
+    written = write_sheets(folder, rows, m["assignment"], m["calibration_codes"],
+                           study=m.get("study", args.study), codebook=codebook, which=("coding",))
+    filled = sum(1 for d in codebook["definitions"].values() if d[0])
+    print(f"Wrote {', '.join(written)} to {folder}/ with {codebook['name']} "
+          f"({filled} of {len(LABELS)} values defined)")
 
 
 def main():
@@ -375,7 +457,24 @@ def main():
     ap.add_argument("--calibration", type=int, default=10)
     ap.add_argument("--exclude", action="append", default=[], type=Path, metavar="MANIFEST",
                     help="manifest.json of an earlier draw; its works are not drawn again (repeatable)")
+    ap.add_argument("--coders", default="A,B", help="coder labels, comma-separated (default A,B)")
+    ap.add_argument("--overlap", type=int, default=None,
+                    help="core works coded by every coder (default: half the core sample)")
+    ap.add_argument("--study", default="Part 1 (January–February 2027)", help="shown on the workbooks")
+    ap.add_argument("--sheets", type=Path, metavar="DRAW_FOLDER",
+                    help="rebuild the coding workbooks of an earlier --write draw with --codebook")
+    ap.add_argument("--codebook", type=Path, help="filled codebook workbook (Codebook and Role of practice tabs)")
     args = ap.parse_args()
+    args.coder_list = [c.strip() for c in args.coders.split(",") if c.strip()]
+    if args.overlap is None:
+        args.overlap = args.n // 2
+    if len(set(args.coder_list)) != len(args.coder_list) or not args.coder_list:
+        sys.exit("--coders needs distinct labels")
+    if not 0 <= args.overlap <= args.n:
+        sys.exit("--overlap must be between 0 and --n")
+
+    if args.sheets:
+        return rebuild_sheets(args)
 
     url, key = os.environ.get("SUPABASE_URL"), os.environ.get("SUPABASE_SERVICE_KEY")
     if not url or not key:
@@ -387,6 +486,10 @@ def main():
     eligible = exclude_earlier(eligible, args.exclude, left_out)
     core, calib, alloc, sizes = draw(eligible, args.n, args.min_per_cell, args.calibration, args.seed)
     report(eligible, core, calib, alloc, sizes, left_out, args)
+    k = len(args.coder_list)
+    per = [args.overlap + len(range(i, args.n - args.overlap, k)) for i in range(k)]
+    print("\nCoders: " + "; ".join(f"{c} {p} core works ({args.overlap} shared)" for c, p in zip(args.coder_list, per))
+          + f"; each also codes the {len(calib)} calibration works.")
     if args.write:
         out = Path(args.out)
         if out.exists() and any(out.iterdir()):

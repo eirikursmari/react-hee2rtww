@@ -550,3 +550,20 @@ testing the live Q&A:
 
 - `pipeline/validation_sample.py` + workflow "Validation sample (dry run)": seeded stratified draw for the Jan–Feb 2027 validation study (120 core + 15 calibration). Tested on synthetic data with the run-8 cell sizes: allocation matches the plan; group shares in the sample within 0.5 points of the corpus; the draw is identical whatever the row order. `--write` (server only) produces the expert coding sheets, the text the model saw, a private snapshot of the model's labels and a manifest.
 - Later the same day: the study became two parts (Part 1 Jan–Feb: 100 works, 2 coders, seven fields from the excerpt; Part 2 autumn: v2.5 on 60 fresh works + search). Script defaults set to Part 1; coding sheets now carry one yes/no column per schema value of the seven fields (53), plus role of practice and a "missing values" column; `--exclude <manifest>` keeps Part 1's works out of Part 2. Tested on synthetic data (Part 1 draw, then a Part 2 draw with no overlap).
+
+## 2026-12-22 — Validation coding sheets in Excel
+
+- `pipeline/validation_sheets.py`: coding workbooks (Read me, Coding, Example,
+  Codebook, Role of practice), with 1/empty validation, a role-of-practice list,
+  and a Checks column (two values for reach or evidence; evidence or scope set
+  without an impact type; role of practice missing). `read_workbook()` reads a
+  returned workbook, refusing it if the columns were changed.
+- `validation_sample.py --write` now writes one workbook per coder and set
+  instead of the CSVs: 50 shared core works (drawn systematically across journal
+  × period × group) plus 25 each, every coder in their own random order; all
+  coders code the 10 calibration works. Assignment and titles go in the
+  manifest, so `--sheets <draw> --codebook <file>` can rebuild the coding
+  workbooks with the frozen codebook after calibration. New options: `--coders`,
+  `--overlap`, `--study`.
+- Tested on synthetic rows: 75 + 75 works, 50 shared, 100 covered; round-trip
+  read; rebuild with a codebook; formulas evaluate (LibreOffice, 0 errors).
