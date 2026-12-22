@@ -1893,7 +1893,7 @@ export default function App() {
               </button>
               {showInfoSemantic && (
                 <div className="info-content">
-                  <p><strong>What it does:</strong> Searches the full text of all expositions by meaning using vector embeddings. Finds conceptually related content even when different words are used, and reaches text and descriptions recovered from images.</p>
+                  <p><strong>What it does:</strong> Searches the text of the expositions by meaning, using vector embeddings, so it finds related passages even when different words are used. It covers all text written in RC's text boxes, plus every title and abstract. Text inside PDFs, audio and video is not included. Image descriptions and text recovered from images exist so far only for a pilot of about ten works.</p>
                   <p><strong>Best for:</strong> Broad conceptual questions, exploring a research area without knowing its specific terminology, finding thematically related work.</p>
                   <p><strong>Filters:</strong> Narrow results by research approach, artistic medium, methodological framing, impact type, evidence level, impact scope, research themes, relevance reach, or journal. Results must match all selected categories; within a category any selected value matches. Save combinations as named presets.</p>
                   <p><strong>Custom categories:</strong> Define your own semantic categories in plain language — the search engine finds expositions that match your description conceptually, not just by keyword.</p>

@@ -79,6 +79,8 @@ A search works by embedding the query the same way and returning the corpus poin
 4. keeps each exposition's single best-matching chunk, so one text-rich work cannot flood the results;
 5. optionally re-ranks by blending in user-defined "custom categories" (see 5.4).
 
+**What is covered.** The index holds the whole text of every exposition the indexer has collected, not an excerpt: all text written in RC's text boxes (`tool-text` and `tool-simpletext`), page by page, cut into overlapping passages of 6,000 characters, plus one title-plus-abstract passage per work. Text inside PDFs, audio and video, and any other RC tool, is not read, so works that keep their content mostly in images, PDFs or media are found almost only through their title and abstract. Image descriptions and recovered image text (§6) so far exist only for the pilot of about ten works.
+
 Because meaning is captured numerically rather than lexically, semantic search is naturally **multilingual and paraphrase-robust** — and, crucially, it extends to any text the tool can generate *about* non-textual content, which is what makes §6 possible.
 
 **5.3 Corpus / analytical query.** Beyond retrieving individual works, the tool can query the collection as an object of study — summarising what a set of results has in common, tracing a theme across the corpus, or answering a question grounded in the retrieved expositions with citations back to them. This turns search into a lens on the field, not just a finding aid.
@@ -108,6 +110,8 @@ For artistic research this pairing is not merely convenient. A field wary of hav
 ---
 
 ## 6. Beyond Text: The Multimodal Extension
+
+**Status.** The extension has been validated end to end on a pilot of about ten expositions (September 2026). The full run over the peer-reviewed journals (805 image-bearing works) has been sized and costed but not started, so for the rest of the corpus semantic search still reaches text only. Sections 6.2–6.3 describe the method and what it enables once run.
 
 **6.1 Why.** A substantial part of the corpus keeps its research in images and sound; for those works, text-only indexing renders the research nearly invisible. The multimodal extension addresses this directly.
 
